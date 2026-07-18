@@ -1,0 +1,52 @@
+version: "3"
+
+vars:
+  BINARY: keywatch.exe
+
+tasks:
+  default:
+    desc: Run fmt, vet, test, and build
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
+      - task: build
+
+  build:
+    desc: Cross-compile the Windows binary from any host
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      - go build -o {{.BINARY}} .
+    sources:
+      - "*.go"
+      - go.mod
+    generates:
+      - "{{.BINARY}}"
+
+  test:
+    desc: Run unit tests for the platform-independent logic
+    cmds:
+      - go test ./...
+
+  vet:
+    desc: Vet the Windows build (the only build target this module supports)
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      # -unsafeptr=false: main.go casts the hook callback's lParam (an
+      # OS-owned, non-GC pointer delivered synchronously) via
+      # unsafe.Pointer, which is safe but trips vet's default heuristic.
+      - go vet -unsafeptr=false ./...
+
+  fmt:
+    desc: Format all Go source files
+    cmds:
+      - gofmt -w .
+
+  clean:
+    desc: Remove build artifacts
+    cmds:
+      - rm -f {{.BINARY}}
