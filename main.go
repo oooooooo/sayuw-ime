@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -25,6 +26,16 @@ const (
 
 	wmImeControl     = 0x0283
 	imcSetOpenStatus = 0x0006
+
+	hkeyCurrentUser   = 0x80000001
+	regKeySetValue    = 0x0002
+	regSZ             = 1
+	errorFileNotFound = 2
+
+	// runKeyPath is where Windows looks for per-user auto-start entries;
+	// no admin rights required, unlike the HKLM equivalent.
+	runKeyPath   = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runValueName = "win-win-ime"
 )
 
 type kbdllhookstruct struct {
@@ -48,6 +59,7 @@ var (
 	user32   = syscall.NewLazyDLL("user32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	imm32    = syscall.NewLazyDLL("imm32.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
 
 	procSetWindowsHookExW   = user32.NewProc("SetWindowsHookExW")
 	procCallNextHookEx      = user32.NewProc("CallNextHookEx")
@@ -61,6 +73,10 @@ var (
 	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procImmGetDefaultIMEWnd = imm32.NewProc("ImmGetDefaultIMEWnd")
+	procRegCreateKeyExW     = advapi32.NewProc("RegCreateKeyExW")
+	procRegSetValueExW      = advapi32.NewProc("RegSetValueExW")
+	procRegCloseKey         = advapi32.NewProc("RegCloseKey")
+	procRegDeleteKeyValueW  = advapi32.NewProc("RegDeleteKeyValueW")
 
 	hookHandle uintptr
 
@@ -68,6 +84,11 @@ var (
 	// Shift+RWin IME hotkeys propagate to other apps/OS instead of being
 	// swallowed by this hook.
 	passThrough bool
+
+	// debug, when set via -debug, prints per-key and IME hotkey activity
+	// to the console. Without it the process is silent, which is what you
+	// want when it's launched automatically at Windows login.
+	debug bool
 
 	// lwinDown/rwinDown latch physical key state so OS auto-repeat on a
 	// held Win key doesn't refire the IME hotkey on every repeat.
@@ -119,6 +140,82 @@ func setIMEOpenStatus(open bool) {
 	procSendMessageW.Call(imeWnd, uintptr(wmImeControl), uintptr(imcSetOpenStatus), openParam)
 }
 
+// registerStartup points the per-user "Run" registry key at this
+// executable's absolute path, so Windows launches it automatically at
+// login. HKCU (not HKLM) is used deliberately so no admin rights are
+// required.
+func registerStartup() error {
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve executable path: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+
+	subKey, err := syscall.UTF16PtrFromString(runKeyPath)
+	if err != nil {
+		return err
+	}
+	var hKey uintptr
+	ret, _, _ := procRegCreateKeyExW.Call(
+		uintptr(hkeyCurrentUser),
+		uintptr(unsafe.Pointer(subKey)),
+		0, 0, 0,
+		uintptr(regKeySetValue),
+		0,
+		uintptr(unsafe.Pointer(&hKey)),
+		0,
+	)
+	if ret != 0 {
+		return fmt.Errorf("RegCreateKeyExW failed: error %d", ret)
+	}
+	defer procRegCloseKey.Call(hKey)
+
+	valueName, err := syscall.UTF16PtrFromString(runValueName)
+	if err != nil {
+		return err
+	}
+	data, err := syscall.UTF16FromString(`"` + exePath + `"`)
+	if err != nil {
+		return err
+	}
+	ret, _, _ = procRegSetValueExW.Call(
+		hKey,
+		uintptr(unsafe.Pointer(valueName)),
+		0,
+		uintptr(regSZ),
+		uintptr(unsafe.Pointer(&data[0])),
+		uintptr(len(data)*2),
+	)
+	if ret != 0 {
+		return fmt.Errorf("RegSetValueExW failed: error %d", ret)
+	}
+	return nil
+}
+
+// unregisterStartup removes the Run value registerStartup created. It is a
+// no-op (not an error) if the value was never registered.
+func unregisterStartup() error {
+	subKey, err := syscall.UTF16PtrFromString(runKeyPath)
+	if err != nil {
+		return err
+	}
+	valueName, err := syscall.UTF16PtrFromString(runValueName)
+	if err != nil {
+		return err
+	}
+	ret, _, _ := procRegDeleteKeyValueW.Call(
+		uintptr(hkeyCurrentUser),
+		uintptr(unsafe.Pointer(subKey)),
+		uintptr(unsafe.Pointer(valueName)),
+	)
+	if ret != 0 && ret != errorFileNotFound {
+		return fmt.Errorf("RegDeleteKeyValueW failed: error %d", ret)
+	}
+	return nil
+}
+
 func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 	if nCode >= 0 {
 		kb := (*kbdllhookstruct)(unsafe.Pointer(lParam))
@@ -132,7 +229,9 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 			ctrl := isDown(vkControl)
 			alt := isDown(vkMenu)
 			shift := isDown(vkShift)
-			fmt.Println(formatKeyWithMods(name, ctrl, alt, shift, isDown(vkLWin) || isDown(vkRWin)))
+			if debug {
+				fmt.Println(formatKeyWithMods(name, ctrl, alt, shift, isDown(vkLWin) || isDown(vkRWin)))
+			}
 
 			var alreadyDown bool
 			switch kb.VkCode {
@@ -144,7 +243,9 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 
 			if action := imeHotkeyAction(kb.VkCode, alreadyDown, shift, ctrl, alt); action != imeActionNone {
 				setIMEOpenStatus(action == imeActionOn)
-				fmt.Println(formatIMEActionLog(action))
+				if debug {
+					fmt.Println(formatIMEActionLog(action))
+				}
 
 				if !passThrough {
 					switch kb.VkCode {
@@ -181,7 +282,30 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 func main() {
 	flag.BoolVar(&passThrough, "pass-through", false,
 		"let the Shift+LeftWin / Shift+RightWin IME hotkeys propagate to other apps/OS instead of being swallowed")
+	flag.BoolVar(&debug, "debug", false,
+		"print per-key and IME hotkey activity to the console (default: silent)")
+	startup := flag.Bool("startup", false,
+		"register win-win-ime to run automatically at Windows login, then start monitoring")
+	uninstall := flag.Bool("uninstall", false,
+		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
 	flag.Parse()
+
+	if *uninstall {
+		if err := unregisterStartup(); err != nil {
+			fmt.Fprintln(os.Stderr, "failed to remove startup entry:", err)
+			os.Exit(1)
+		}
+		fmt.Println("win-win-ime: removed from Windows login startup")
+		return
+	}
+
+	if *startup {
+		if err := registerStartup(); err != nil {
+			fmt.Fprintln(os.Stderr, "failed to register startup entry:", err)
+			os.Exit(1)
+		}
+		fmt.Println("win-win-ime: registered to run automatically at Windows login")
+	}
 
 	hInstance, _, _ := procGetModuleHandleW.Call(0)
 
@@ -202,9 +326,11 @@ func main() {
 	hookHandle = h
 	defer procUnhookWindowsHookEx.Call(hookHandle)
 
-	fmt.Println("win-win-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")
-	if passThrough {
-		fmt.Println("win-win-ime: -pass-through set, IME hotkeys will propagate to other apps")
+	if debug {
+		fmt.Println("win-win-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")
+		if passThrough {
+			fmt.Println("win-win-ime: -pass-through set, IME hotkeys will propagate to other apps")
+		}
 	}
 
 	var m msg

@@ -14,6 +14,7 @@ tasks:
 
   build:
     desc: Cross-compile the Windows binary from any host
+    deps: [winres]
     env:
       GOOS: windows
       GOARCH: amd64
@@ -22,8 +23,19 @@ tasks:
     sources:
       - "*.go"
       - go.mod
+      - rsrc_windows_amd64.syso
     generates:
       - "{{.BINARY}}"
+
+  winres:
+    desc: Generate the icon/version-info resource embedded into the binary (requires go-winres)
+    cmds:
+      - go-winres make --in winres/winres.json --arch amd64
+    sources:
+      - winres/winres.json
+      - winres/*.png
+    generates:
+      - rsrc_windows_amd64.syso
 
   test:
     desc: Run unit tests for the platform-independent logic
