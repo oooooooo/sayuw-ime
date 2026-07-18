@@ -53,3 +53,52 @@ func TestFormatKeyWithMods(t *testing.T) {
 		})
 	}
 }
+
+func TestImeHotkeyAction(t *testing.T) {
+	tests := []struct {
+		name        string
+		vkCode      uint32
+		alreadyDown bool
+		shift       bool
+		ctrl, alt   bool
+		want        imeAction
+	}{
+		{"LWin+Shift fires IME off", vkLWin, false, true, false, false, imeActionOff},
+		{"RWin+Shift fires IME on", vkRWin, false, true, false, false, imeActionOn},
+		{"LWin without shift does nothing", vkLWin, false, false, false, false, imeActionNone},
+		{"LWin+Shift+Ctrl is not the hotkey", vkLWin, false, true, true, false, imeActionNone},
+		{"LWin+Shift+Alt is not the hotkey", vkLWin, false, true, false, true, imeActionNone},
+		{"LWin+Shift+Ctrl+Alt is not the hotkey", vkLWin, false, true, true, true, imeActionNone},
+		{"repeated LWin keydown (already down) does not refire", vkLWin, true, true, false, false, imeActionNone},
+		{"repeated RWin keydown (already down) does not refire", vkRWin, true, true, false, false, imeActionNone},
+		{"unrelated key with shift held does nothing", 0x41 /* 'A' */, false, true, false, false, imeActionNone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := imeHotkeyAction(tt.vkCode, tt.alreadyDown, tt.shift, tt.ctrl, tt.alt)
+			if got != tt.want {
+				t.Errorf("imeHotkeyAction(%#x, %v,%v,%v,%v) = %v, want %v",
+					tt.vkCode, tt.alreadyDown, tt.shift, tt.ctrl, tt.alt, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFormatIMEActionLog(t *testing.T) {
+	tests := []struct {
+		name string
+		a    imeAction
+		want string
+	}{
+		{"off", imeActionOff, "[win-win-ime] IME OFF"},
+		{"on", imeActionOn, "[win-win-ime] IME ON"},
+		{"none", imeActionNone, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatIMEActionLog(tt.a); got != tt.want {
+				t.Errorf("formatIMEActionLog(%v) = %q, want %q", tt.a, got, tt.want)
+			}
+		})
+	}
+}
