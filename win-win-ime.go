@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	vkControl = 0x11
@@ -51,16 +54,58 @@ const (
 	imeActionOn
 )
 
+// hotkeyPrefix is the modifier key that must be held alongside Left/Right
+// Win to trigger the IME hotkey, configurable via -prefix.
+type hotkeyPrefix int
+
+const (
+	prefixShift hotkeyPrefix = iota
+	prefixCtrl
+	prefixAlt
+)
+
+// parseHotkeyPrefix parses the -prefix flag value ("shift", "ctrl", "alt",
+// case-insensitive). It's the only supported vocabulary because those are
+// the three modifier keys distinct from Win itself, which is already the
+// hotkey's anchor key (Left = off, Right = on).
+func parseHotkeyPrefix(s string) (hotkeyPrefix, error) {
+	switch strings.ToLower(s) {
+	case "shift":
+		return prefixShift, nil
+	case "ctrl":
+		return prefixCtrl, nil
+	case "alt":
+		return prefixAlt, nil
+	default:
+		return 0, fmt.Errorf("invalid -prefix %q: must be one of shift, ctrl, alt", s)
+	}
+}
+
 // imeHotkeyAction decides whether a keydown event completes the
-// Shift+LeftWin (IME off) or Shift+RightWin (IME on) chord. It only fires
-// on the leading edge of the Win key going down (alreadyDown must be false
-// — the caller latches physical key state so OS auto-repeat on a held Win
-// key doesn't refire the action) while Shift is held and Ctrl/Alt are not,
-// so combos like Ctrl+Shift+Win or Alt+Shift+Win don't misfire this hotkey.
-func imeHotkeyAction(vkCode uint32, alreadyDown, shiftDown, ctrlDown, altDown bool) imeAction {
-	if alreadyDown || !shiftDown || ctrlDown || altDown {
+// prefix+LeftWin (IME off) or prefix+RightWin (IME on) chord. It only
+// fires on the leading edge of the Win key going down (alreadyDown must be
+// false — the caller latches physical key state so OS auto-repeat on a
+// held Win key doesn't refire the action) while exactly the configured
+// prefix modifier is held, so combos like Ctrl+Shift+Win don't misfire it
+// regardless of which modifier is configured as the prefix.
+func imeHotkeyAction(vkCode uint32, alreadyDown bool, prefix hotkeyPrefix, shiftDown, ctrlDown, altDown bool) imeAction {
+	if alreadyDown {
 		return imeActionNone
 	}
+
+	var prefixDown, other1Down, other2Down bool
+	switch prefix {
+	case prefixShift:
+		prefixDown, other1Down, other2Down = shiftDown, ctrlDown, altDown
+	case prefixCtrl:
+		prefixDown, other1Down, other2Down = ctrlDown, shiftDown, altDown
+	case prefixAlt:
+		prefixDown, other1Down, other2Down = altDown, shiftDown, ctrlDown
+	}
+	if !prefixDown || other1Down || other2Down {
+		return imeActionNone
+	}
+
 	switch vkCode {
 	case vkLWin:
 		return imeActionOff
@@ -68,6 +113,19 @@ func imeHotkeyAction(vkCode uint32, alreadyDown, shiftDown, ctrlDown, altDown bo
 		return imeActionOn
 	default:
 		return imeActionNone
+	}
+}
+
+// hotkeyPrefixName renders a hotkeyPrefix back to its canonical -prefix
+// flag spelling, e.g. for logging which modifier is active.
+func hotkeyPrefixName(p hotkeyPrefix) string {
+	switch p {
+	case prefixCtrl:
+		return "ctrl"
+	case prefixAlt:
+		return "alt"
+	default:
+		return "shift"
 	}
 }
 

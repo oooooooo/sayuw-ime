@@ -59,26 +59,86 @@ func TestImeHotkeyAction(t *testing.T) {
 		name        string
 		vkCode      uint32
 		alreadyDown bool
+		prefix      hotkeyPrefix
 		shift       bool
 		ctrl, alt   bool
 		want        imeAction
 	}{
-		{"LWin+Shift fires IME off", vkLWin, false, true, false, false, imeActionOff},
-		{"RWin+Shift fires IME on", vkRWin, false, true, false, false, imeActionOn},
-		{"LWin without shift does nothing", vkLWin, false, false, false, false, imeActionNone},
-		{"LWin+Shift+Ctrl is not the hotkey", vkLWin, false, true, true, false, imeActionNone},
-		{"LWin+Shift+Alt is not the hotkey", vkLWin, false, true, false, true, imeActionNone},
-		{"LWin+Shift+Ctrl+Alt is not the hotkey", vkLWin, false, true, true, true, imeActionNone},
-		{"repeated LWin keydown (already down) does not refire", vkLWin, true, true, false, false, imeActionNone},
-		{"repeated RWin keydown (already down) does not refire", vkRWin, true, true, false, false, imeActionNone},
-		{"unrelated key with shift held does nothing", 0x41 /* 'A' */, false, true, false, false, imeActionNone},
+		{"LWin+Shift fires IME off (shift prefix)", vkLWin, false, prefixShift, true, false, false, imeActionOff},
+		{"RWin+Shift fires IME on (shift prefix)", vkRWin, false, prefixShift, true, false, false, imeActionOn},
+		{"LWin without shift does nothing (shift prefix)", vkLWin, false, prefixShift, false, false, false, imeActionNone},
+		{"LWin+Shift+Ctrl is not the hotkey (shift prefix)", vkLWin, false, prefixShift, true, true, false, imeActionNone},
+		{"LWin+Shift+Alt is not the hotkey (shift prefix)", vkLWin, false, prefixShift, true, false, true, imeActionNone},
+		{"LWin+Shift+Ctrl+Alt is not the hotkey (shift prefix)", vkLWin, false, prefixShift, true, true, true, imeActionNone},
+		{"repeated LWin keydown (already down) does not refire", vkLWin, true, prefixShift, true, false, false, imeActionNone},
+		{"repeated RWin keydown (already down) does not refire", vkRWin, true, prefixShift, true, false, false, imeActionNone},
+		{"unrelated key with shift held does nothing", 0x41 /* 'A' */, false, prefixShift, true, false, false, imeActionNone},
+		{"LWin+Ctrl fires IME off (ctrl prefix)", vkLWin, false, prefixCtrl, false, true, false, imeActionOff},
+		{"RWin+Ctrl fires IME on (ctrl prefix)", vkRWin, false, prefixCtrl, false, true, false, imeActionOn},
+		{"LWin+Shift does nothing when prefix is ctrl", vkLWin, false, prefixCtrl, true, false, false, imeActionNone},
+		{"LWin+Ctrl+Shift is not the hotkey (ctrl prefix)", vkLWin, false, prefixCtrl, true, true, false, imeActionNone},
+		{"LWin+Alt fires IME off (alt prefix)", vkLWin, false, prefixAlt, false, false, true, imeActionOff},
+		{"RWin+Alt fires IME on (alt prefix)", vkRWin, false, prefixAlt, false, false, true, imeActionOn},
+		{"LWin+Ctrl does nothing when prefix is alt", vkLWin, false, prefixAlt, false, true, false, imeActionNone},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := imeHotkeyAction(tt.vkCode, tt.alreadyDown, tt.shift, tt.ctrl, tt.alt)
+			got := imeHotkeyAction(tt.vkCode, tt.alreadyDown, tt.prefix, tt.shift, tt.ctrl, tt.alt)
 			if got != tt.want {
-				t.Errorf("imeHotkeyAction(%#x, %v,%v,%v,%v) = %v, want %v",
-					tt.vkCode, tt.alreadyDown, tt.shift, tt.ctrl, tt.alt, got, tt.want)
+				t.Errorf("imeHotkeyAction(%#x, %v, %v, %v,%v,%v) = %v, want %v",
+					tt.vkCode, tt.alreadyDown, tt.prefix, tt.shift, tt.ctrl, tt.alt, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseHotkeyPrefix(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    hotkeyPrefix
+		wantErr bool
+	}{
+		{"shift", prefixShift, false},
+		{"Shift", prefixShift, false},
+		{"SHIFT", prefixShift, false},
+		{"ctrl", prefixCtrl, false},
+		{"alt", prefixAlt, false},
+		{"win", 0, true},
+		{"", 0, true},
+		{"shifty", 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := parseHotkeyPrefix(tt.in)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("parseHotkeyPrefix(%q) = %v, nil; want error", tt.in, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("parseHotkeyPrefix(%q) unexpected error: %v", tt.in, err)
+			}
+			if got != tt.want {
+				t.Errorf("parseHotkeyPrefix(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHotkeyPrefixName(t *testing.T) {
+	tests := []struct {
+		p    hotkeyPrefix
+		want string
+	}{
+		{prefixShift, "shift"},
+		{prefixCtrl, "ctrl"},
+		{prefixAlt, "alt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := hotkeyPrefixName(tt.p); got != tt.want {
+				t.Errorf("hotkeyPrefixName(%v) = %q, want %q", tt.p, got, tt.want)
 			}
 		})
 	}

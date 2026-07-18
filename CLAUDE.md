@@ -5,11 +5,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 `win-win-ime` is a Windows CLI tool that installs a global low-level keyboard
-hook (`WH_KEYBOARD_LL`) to drive a global IME hotkey: `Shift+LeftWin` turns
-the focused window's Japanese IME off, `Shift+RightWin` turns it on. Because
-the hook operates below per-app input routing, it works regardless of which
-window has focus (Chrome, a WSL terminal running vim, etc.). It is built and
-tested from Linux/WSL but only runs on Windows.
+hook (`WH_KEYBOARD_LL`) to drive a global IME hotkey: `<prefix>+LeftWin` turns
+the focused window's Japanese IME off, `<prefix>+RightWin` turns it on, where
+`<prefix>` is Ctrl by default — chosen to match Ctrl+Space, the common IME
+toggle on macOS — and configurable to Shift or Alt via `-prefix`.
+Because the hook operates below per-app input routing, it works regardless
+of which window has focus (Chrome, a WSL terminal running vim, etc.). It is
+built and tested from Linux/WSL but only runs on Windows.
 
 By default the hook swallows the hotkey's key events (so Windows doesn't
 also open the Start menu) and prints nothing — it's meant to run silently,
@@ -23,7 +25,13 @@ the IME hotkey, and now exists mainly for debugging.
 The binary embeds an icon and version-info resource (product name
 "Win-Win IME", see `winres/`) so Windows' Settings/Task Manager startup
 lists show it as a named app with an icon rather than a raw registry path
-when registered via `-startup`.
+when registered via `-startup` — but only if the registered exe lives on a
+native Windows path (e.g. under `/mnt/c/...`). `registerStartup` writes
+whatever path `os.Executable()` returns, and if that's a WSL-filesystem
+path, Windows treats it as a network location and Settings falls back to
+showing "レジストリの場所: ..." regardless of the embedded resources. Always
+run `-startup` from an exe copied to `/mnt/c/...`, not the WSL build
+directory — `task install` does this copy for you.
 
 ## Commands
 
@@ -33,11 +41,17 @@ Task runner: [Task](https://taskfile.dev/) (`Taskfile.yml`).
 task           # fmt -> vet -> test -> build, in that order
 task build     # cross-compile win-win-ime.exe (GOOS=windows GOARCH=amd64); depends on winres
 task winres    # regenerate rsrc_windows_amd64.syso (icon + version info) from winres/, via go-winres
+task install   # build, then copy the exe to %LOCALAPPDATA%\win-win-ime (see below)
 task test      # go test ./... (only exercises the OS-independent logic)
 task vet       # go vet ./... under GOOS=windows (the only supported target)
 task fmt       # gofmt -w .
 task clean     # remove win-win-ime.exe
 ```
+
+`task install`'s `INSTALL_DIR` var shells out to `cmd.exe /c echo
+%USERPROFILE%` (WSL interop) and `wslpath -u` to resolve the current
+Windows user's profile dir rather than hardcoding a username — `$USER`/
+`$HOME` are the WSL-side identity, not the Windows one, and can differ.
 
 `task build`/`task winres` require the [go-winres](https://github.com/tc-hib/go-winres)
 CLI (`go install github.com/tc-hib/go-winres@latest`) on PATH; it's a
@@ -73,11 +87,22 @@ logic can be tested without a Windows host:
     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry value
     at this executable's resolved path via `RegCreateKeyExW` /
     `RegSetValueExW`, so Windows launches it at login without needing
-    admin rights; `unregisterStartup` (`-uninstall`) removes that value
-    via `RegDeleteKeyValueW` (a no-op, not an error, if it was never set).
-  - The `-pass-through` / `-debug` / `-startup` / `-uninstall` flags
-    (`debug` gates every `fmt.Println` call — the tool is silent by
-    default) and the keydown/keyup swallow-latching state
+    admin rights. It also appends whatever flags the user explicitly
+    passed alongside `-startup` (collected via `flag.Visit`, excluding
+    `startup`/`uninstall` themselves, as `-name=value` pairs) to the
+    registered command line — otherwise the auto-started process would
+    run with no args at all and silently fall back to every flag's
+    default (this was a real bug: `-prefix` looked like it was being
+    ignored at login because the registered command was just the bare
+    exe path). Re-running `-startup` overwrites the previous registration
+    entirely, so it must be re-run with the full desired flag set each
+    time, not just the ones that changed. `unregisterStartup`
+    (`-uninstall`) removes the value via `RegDeleteKeyValueW` (a no-op,
+    not an error, if it was never set).
+  - The `-pass-through` / `-debug` / `-prefix` / `-startup` / `-uninstall`
+    flags (`debug` gates every `fmt.Println` call — the tool is silent by
+    default; `-prefix` is parsed via `parseHotkeyPrefix` into the package
+    var `prefix`) and the keydown/keyup swallow-latching state
     (`lwinDown`/`rwinDown`/`lwinSwallowNextUp`/`rwinSwallowNextUp`) used
     to suppress the Start-menu side effect of a lone Win keyup.
 - **`win-win-ime.go`** — OS-independent pure functions with no build tag,
@@ -87,13 +112,19 @@ logic can be tested without a Windows host:
   - `formatKeyWithMods` renders a key name with held modifiers prefixed in
     a fixed `Ctrl+Alt+Shift+Win` order, deduping when the pressed key is
     itself a modifier (so bare Ctrl prints as `Ctrl`, not `Ctrl+Ctrl`).
-  - `imeHotkeyAction` decides whether a keydown event completes the
-    Shift+LeftWin (IME off) or Shift+RightWin (IME on) chord, given the
-    VK code, whether the Win key was already down (auto-repeat guard),
-    and Shift/Ctrl/Alt state. `formatIMEActionLog` renders the resulting
-    console line. The VK code constants (`vkControl`, `vkShift`,
-    `vkMenu`, `vkLWin`, `vkRWin`) live here too since they're plain
-    numeric constants, not Win32 calls.
+  - `hotkeyPrefix` (`prefixShift`/`prefixCtrl`/`prefixAlt`) plus
+    `parseHotkeyPrefix` (parses the `-prefix` flag string) and
+    `hotkeyPrefixName` (renders it back for logging) select which
+    modifier the IME hotkey requires. `imeHotkeyAction` decides whether a
+    keydown event completes the `<prefix>+LeftWin` (IME off) or
+    `<prefix>+RightWin` (IME on) chord, given the VK code, whether the
+    Win key was already down (auto-repeat guard), the configured prefix,
+    and Shift/Ctrl/Alt state — requiring exactly the configured modifier
+    and none of the other two, so e.g. Ctrl+Shift+Win never misfires
+    regardless of which one is configured as the prefix. `formatIMEActionLog`
+    renders the resulting console line. The VK code constants
+    (`vkControl`, `vkShift`, `vkMenu`, `vkLWin`, `vkRWin`) live here too
+    since they're plain numeric constants, not Win32 calls.
 - **`win-win-ime_test.go`** — tests for the above; this is what
   `task test` actually runs since `main.go` is excluded on non-Windows
   hosts.

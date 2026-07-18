@@ -90,6 +90,10 @@ var (
 	// want when it's launched automatically at Windows login.
 	debug bool
 
+	// prefix is the modifier key (Shift/Ctrl/Alt) that must be held
+	// alongside Left/Right Win to trigger the IME hotkey, set via -prefix.
+	prefix = prefixCtrl
+
 	// lwinDown/rwinDown latch physical key state so OS auto-repeat on a
 	// held Win key doesn't refire the IME hotkey on every repeat.
 	lwinDown, rwinDown bool
@@ -141,16 +145,23 @@ func setIMEOpenStatus(open bool) {
 }
 
 // registerStartup points the per-user "Run" registry key at this
-// executable's absolute path, so Windows launches it automatically at
-// login. HKCU (not HKLM) is used deliberately so no admin rights are
-// required.
-func registerStartup() error {
+// executable's absolute path plus args (the flags the user explicitly
+// passed alongside -startup, e.g. "-prefix=shift" — see flag.Visit in
+// main), so Windows launches it automatically at login with the same
+// configuration. HKCU (not HKLM) is used deliberately so no admin rights
+// are required.
+func registerStartup(args []string) error {
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
 	}
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
+	}
+
+	cmd := `"` + exePath + `"`
+	for _, a := range args {
+		cmd += " " + a
 	}
 
 	subKey, err := syscall.UTF16PtrFromString(runKeyPath)
@@ -176,7 +187,7 @@ func registerStartup() error {
 	if err != nil {
 		return err
 	}
-	data, err := syscall.UTF16FromString(`"` + exePath + `"`)
+	data, err := syscall.UTF16FromString(cmd)
 	if err != nil {
 		return err
 	}
@@ -241,7 +252,7 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 				alreadyDown, rwinDown = rwinDown, true
 			}
 
-			if action := imeHotkeyAction(kb.VkCode, alreadyDown, shift, ctrl, alt); action != imeActionNone {
+			if action := imeHotkeyAction(kb.VkCode, alreadyDown, prefix, shift, ctrl, alt); action != imeActionNone {
 				setIMEOpenStatus(action == imeActionOn)
 				if debug {
 					fmt.Println(formatIMEActionLog(action))
@@ -281,14 +292,23 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 
 func main() {
 	flag.BoolVar(&passThrough, "pass-through", false,
-		"let the Shift+LeftWin / Shift+RightWin IME hotkeys propagate to other apps/OS instead of being swallowed")
+		"let the IME hotkey's key events (<prefix>+LeftWin / <prefix>+RightWin) propagate to other apps/OS instead of being swallowed")
 	flag.BoolVar(&debug, "debug", false,
 		"print per-key and IME hotkey activity to the console (default: silent)")
 	startup := flag.Bool("startup", false,
 		"register win-win-ime to run automatically at Windows login, then start monitoring")
 	uninstall := flag.Bool("uninstall", false,
 		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
+	prefixFlag := flag.String("prefix", "ctrl",
+		"modifier held with Left/Right Win to trigger the IME hotkey: shift, ctrl, or alt")
 	flag.Parse()
+
+	parsedPrefix, err := parseHotkeyPrefix(*prefixFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	prefix = parsedPrefix
 
 	if *uninstall {
 		if err := unregisterStartup(); err != nil {
@@ -300,7 +320,14 @@ func main() {
 	}
 
 	if *startup {
-		if err := registerStartup(); err != nil {
+		var startupArgs []string
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "startup" || f.Name == "uninstall" {
+				return
+			}
+			startupArgs = append(startupArgs, fmt.Sprintf("-%s=%s", f.Name, f.Value.String()))
+		})
+		if err := registerStartup(startupArgs); err != nil {
 			fmt.Fprintln(os.Stderr, "failed to register startup entry:", err)
 			os.Exit(1)
 		}
@@ -328,6 +355,7 @@ func main() {
 
 	if debug {
 		fmt.Println("win-win-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")
+		fmt.Println("win-win-ime: hotkey prefix is", hotkeyPrefixName(prefix))
 		if passThrough {
 			fmt.Println("win-win-ime: -pass-through set, IME hotkeys will propagate to other apps")
 		}

@@ -37,6 +37,20 @@ tasks:
     generates:
       - rsrc_windows_amd64.syso
 
+  install:
+    desc: Copy the built exe to %LOCALAPPDATA%\win-win-ime, the native Windows path -startup requires (see README)
+    deps: [build]
+    vars:
+      # Resolves the Windows user's profile dir via WSL interop (not
+      # $USER/$HOME, which are the WSL-side identity) rather than
+      # hardcoding a username, so this works for whoever runs it.
+      INSTALL_DIR:
+        sh: wslpath -u "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n')/AppData/Local/win-win-ime"
+    cmds:
+      - mkdir -p "{{.INSTALL_DIR}}"
+      - cp {{.BINARY}} "{{.INSTALL_DIR}}/{{.BINARY}}"
+      - echo "installed to {{.INSTALL_DIR}}/{{.BINARY}}"
+
   test:
     desc: Run unit tests for the platform-independent logic
     cmds:
