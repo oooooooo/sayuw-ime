@@ -123,8 +123,13 @@ sayuw-ime が動いているときに exe を直接起動しても、引数は�
 例外は `-startup` と `-uninstall` の登録処理で、これらは動いている sayuw-ime を止めずに、PowerShell で直接実行できます。
 
 ```powershell
-& "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe" -uninstall
+$exe = "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe"
+Start-Process -Wait $exe -ArgumentList "-uninstall"
 ```
+
+sayuw-ime.exe はウィンドウを持つアプリとしてビルドしているので、
+`& "...\sayuw-ime.exe"` のように実行すると、PowerShell は終了を待たずに次へ進みます。
+終了を待つ必要があるときは、`Start-Process -Wait` を使ってください。
 
 `-prefix` などで変えた値は、その回だけのものです。
 ただし、その状態で `設定...` の `OK` を押すと、画面に表示されている値(引数で変えた値も含む)が保存されます。
@@ -160,13 +165,20 @@ sayuw-ime が動いているときに exe を直接起動しても、引数は�
 
 ```powershell
 taskkill /F /IM sayuw-ime.exe
-& "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe" -uninstall
+$exe = "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe"
+Start-Process -Wait $exe -ArgumentList "-uninstall"
 Remove-Item -Recurse "$env:LOCALAPPDATA\sayuw-ime"
 Remove-Item -Recurse "HKCU:\Software\sayuw-ime" -ErrorAction SilentlyContinue
 ```
 
-1 行目はトレイアイコンの `終了` で、2 行目は `設定...` で `Windows へのログイン時に起動する` をオフにして `OK` を押すことで代えられます。
+3 行目は、exe の終了を待ってから次に進むために `Start-Process -Wait` を使っています。
+`&` で実行すると待たないので、4 行目で exe を削除できないことがあります。
 sayuw-ime が動いていなければ、1 行目のエラーは無視してかまいません。
+
+1〜3 行目は画面の操作でも代えられます。
+先に `設定...` で `Windows へのログイン時に起動する` をオフにして `OK` を押し、
+そのあとトレイアイコンの `終了` を選んでから、4・5 行目を実行してください。
+先に `終了` を選ぶと、設定画面を開けなくなります。
 
 ## 開発
 
