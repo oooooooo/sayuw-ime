@@ -6,7 +6,8 @@
 
 また、日本語をほとんど入力しない次の場所にフォーカスが移ると、IME を自動で OFF にします(対象は設定で変えられます)。
 
-- ターミナル(Windows Terminal、コマンドプロンプトなど)
+- ターミナル(Windows Terminal、コマンドプロンプトなど)。ほかのアプリから切り替えたときだけで、
+  同じターミナルのウィンドウやタブの間で切り替えたときは OFF にしません。
 - Chrome のアドレスバー(マウスでクリックした場合も含む)
 
 OFF にするのはフォーカスが移った瞬間だけなので、そのあと `Ctrl + 右Win` で ON にすれば日本語を入力できます。
@@ -15,8 +16,12 @@ OFF にするのはフォーカスが移った瞬間だけなので、そのあ�
 
 ## 必要なもの
 
-- Windows 10/11 (amd64)
-- ビルドする環境(WSL を想定)に Go、[Task](https://taskfile.dev/)、[go-winres](https://github.com/tc-hib/go-winres)
+- Windows 10/11 (amd64。Intel / AMD の 64 ビット PC)
+- WSL(ビルドとインストールは WSL から行います)
+- WSL の中に、Go 1.26.2 以降、[Task](https://taskfile.dev/)、[go-winres](https://github.com/tc-hib/go-winres)
+
+go-winres は次のコマンドで入ります。
+入る場所(`$(go env GOPATH)/bin`)に PATH が通っていないと `task install` が失敗するので、通しておいてください。
 
 ```sh
 go install github.com/tc-hib/go-winres@latest
@@ -24,9 +29,11 @@ go install github.com/tc-hib/go-winres@latest
 
 ## インストール
 
-WSL で次を実行します。
+WSL で、リポジトリを取得して、そのフォルダーで次を実行します。
 
 ```sh
+git clone https://github.com/oooooooo/sayuw-ime.git
+cd sayuw-ime
 task install   # ビルドして %LOCALAPPDATA%\sayuw-ime にコピーする
 task start     # コピーした exe を起動する
 ```
@@ -52,6 +59,8 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\win-win-ime"
 Remove-Item -Recurse "HKCU:\Software\win-win-ime" -ErrorAction SilentlyContinue
 ```
 
+旧版が動いていなければ、1 行目は「プロセスが見つかりません」というエラーになりますが、無視してかまいません。
+旧版の exe を別の場所に置いていた場合は、2 行目をその exe のパスに変えてください。
 設定は引き継がれないので、新しい版の `設定...` で設定し直してください。
 
 ## 使い方
@@ -94,7 +103,13 @@ Remove-Item -Recurse "HKCU:\Software\win-win-ime" -ErrorAction SilentlyContinue
 アドレスバーの名前はブラウザーの表示言語で変わります。
 Chrome の日本語・英語以外の表示言語や、Edge などのほかのブラウザーで使うには、
 `押したキーを表示` を開いてからアドレスバーをクリックし、
-ログの `[focus] exe=... name=...` の値を `アドレスバー` に追加してください。
+ログの `[focus] exe=... name=...` の値を `アドレスバー` に 1 行で追加してください。
+例えばログが `[focus] exe="msedge.exe" class="..." role="..." name="アドレスと検索バー"` なら、
+`msedge.exe: アドレスと検索バー` と書きます(引用符は付けても付けなくてもかまいません)。
+`ターミナル` には、exe 名(フルパスではなく `mintty.exe` のような名前)を 1 行に 1 つ書きます。
+
+既定のターミナルやアドレスバーの一覧は、一度 `OK` で保存すると、その内容が使われます。
+新しい版で既定の一覧に追加された項目は、保存済みの一覧には自動では入りません。
 
 OFF と ON のキーには、左右の Win、左右の Alt、右 Ctrl を選べます。
 
@@ -103,6 +118,16 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
 ## コマンドライン引数
 
 `task start -- -prefix shift` のように、`--` の後に付けて指定します。
+`task start` は、動いている sayuw-ime をいったん止めてから起動します。
+sayuw-ime が動いているときに exe を直接起動しても、引数は効きません(動いている sayuw-ime の設定画面が開くだけです)。
+例外は `-startup` と `-uninstall` の登録処理で、これらは動いている sayuw-ime を止めずに、PowerShell で直接実行できます。
+
+```powershell
+& "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe" -uninstall
+```
+
+`-prefix` などで変えた値は、その回だけのものです。
+ただし、その状態で `設定...` の `OK` を押すと、画面に表示されている値(引数で変えた値も含む)が保存されます。
 
 | 引数 | 内容 |
 | --- | --- |
@@ -111,8 +136,8 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
 | `-auto-off=false` | 自動 OFF を、その回だけ止める |
 | `-debug` | ログを起動元のターミナルに出す(バックグラウンドへは回らない) |
 | `-foreground` | バックグラウンドへ回らず、起動元のターミナルにつないだまま動かす(PowerShell ではプロンプトがすぐ戻る) |
-| `-startup` | Windows ログイン時の自動起動に登録する |
-| `-uninstall` | 自動起動の登録を解除して終了する |
+| `-startup` | Windows ログイン時の自動起動に登録し、そのまま起動する |
+| `-uninstall` | 自動起動の登録だけを消す(動いている sayuw-ime は止めず、設定も消さない) |
 
 ## 注意
 
@@ -126,6 +151,22 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
   sayuw-ime は IME の ON / OFF だけを切り替えます。
 - `task install` / `task start` は WSL から Windows を操作する前提です(WSL のない Windows では使えません)。
 - 設定と自動起動の登録は、現在のユーザーのレジストリ(`HKCU\Software\sayuw-ime` と `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)に保存します。
+  消し方は「アンインストール」を参照してください。
+
+## アンインストール
+
+`-uninstall` は自動起動の登録を消すだけで、動いている sayuw-ime、exe、設定は残ります。
+すべて消すには、PowerShell で次を実行します。
+
+```powershell
+taskkill /F /IM sayuw-ime.exe
+& "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe" -uninstall
+Remove-Item -Recurse "$env:LOCALAPPDATA\sayuw-ime"
+Remove-Item -Recurse "HKCU:\Software\sayuw-ime" -ErrorAction SilentlyContinue
+```
+
+1 行目はトレイアイコンの `終了` で、2 行目は `設定...` で `Windows へのログイン時に起動する` をオフにして `OK` を押すことで代えられます。
+sayuw-ime が動いていなければ、1 行目のエラーは無視してかまいません。
 
 ## 開発
 
