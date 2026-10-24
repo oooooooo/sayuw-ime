@@ -231,10 +231,12 @@ thread with `wmHookEvent` to the tray window. Other shared state:
 - **`smoke_windows_test.go`** — `task smoke`'s tests, which need a real
   Windows desktop: settings load, the settings window in both languages
   (the listed control IDs present, every label and combo box item fits its
-  control, screenshots to `smoke-out/`), reading non-default settings back
-  out of the window (two cases, so a forgotten control can't hide behind a
-  zero or default value), GDI/USER objects not growing over open/close
-  cycles, the
+  control, screenshots to `smoke-out/`), setting the window's controls to
+  three non-default cases and reading them back plus through a JSON
+  save/load (each field differs from its zero value and its default in
+  some case, and the window starts on other settings, so neither a
+  forgotten control nor ignoring the controls altogether can pass),
+  GDI/USER objects not growing over open/close cycles, the
   hook callback's per-key cost, the log window, and hook installation.
   Windows are opened off-screen without activation (`offscreenWindows`)
   and captured with `PrintWindow(…, 0)`, since DWM never draws an

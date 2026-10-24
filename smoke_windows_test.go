@@ -91,50 +91,81 @@ func TestSmokeSettingsWindow(t *testing.T) {
 	}
 }
 
-// TestSmokeSettingsWindowRoundTrip shows non-default settings in the
-// window and reads them back the way OK does, in both languages: a control
-// shown or read under the wrong ID, a combo box index off by one, or a
-// rule list mangled by the edit control would all come back different.
-// It saves nothing.
+// TestSmokeSettingsWindowRoundTrip opens the window on the default
+// settings, then sets its controls to other settings the way a user would
+// and reads them back the way OK does, in both languages, and through a
+// save/load of the JSON. Setting the controls (rather than starting the
+// window on the expected settings) means a settingsFromWindow that didn't
+// read the controls at all couldn't pass. It saves nothing to the registry.
 func TestSmokeSettingsWindowRoundTrip(t *testing.T) {
 	smokeSetup(t)
-	// Two cases, because a control settingsFromWindow forgot to read comes
-	// back as the zero value: each field must differ from its zero value
-	// in one case, and from its default in one case.
+	// Each field differs from its zero value in some case and from its
+	// default in another, and every modifier radio is used.
 	cases := []settings{{
 		Bindings: bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRControl},
 		AutoOff:  false,
 		Rules: autoOffRules{
 			Terminals:   []string{},
-			AddressBars: []addressBarRule{{"msedge.exe", "アドレスと検索バー"}, {"chrome.exe", "a: b"}},
+			AddressBars: []addressBarRule{{"msedge.exe", "アドレスと検索バー"}, {"x.exe", `a: b "c" \ d`}},
 		},
 	}, {
-		Bindings: bindings{Prefix: prefixCtrl, OffKey: vkRWin, OnKey: vkLWin},
+		Bindings: bindings{Prefix: prefixShift, OffKey: vkRWin, OnKey: vkLWin},
 		AutoOff:  true,
 		Rules: autoOffRules{
 			Terminals:   []string{"mintty.exe", "WindowsTerminal.exe"},
 			AddressBars: []addressBarRule{},
 		},
+	}, {
+		Bindings: bindings{Prefix: prefixAlt, OffKey: vkRControl, OnKey: vkLWin},
+		AutoOff:  true,
+		Rules:    defaultAutoOffRules(),
 	}}
-	for i, want := range cases {
-		for _, text := range []uiText{uiTextJA, uiTextEN} {
-			ui = text
-			applySettings(want)
-			if err := createSettingsWindow(); err != nil {
-				t.Fatal(err)
-			}
-			pumpPending()
+	for _, text := range []uiText{uiTextJA, uiTextEN} {
+		ui = text
+		applySettings(defaultSettings())
+		if err := createSettingsWindow(); err != nil {
+			t.Fatal(err)
+		}
+		pumpPending()
+		for i, want := range cases {
+			setControls(settingsWindow, want)
 			got, err := settingsFromWindow(settingsWindow)
-			procDestroyWindow.Call(settingsWindow)
-			pumpPending()
 			if err != nil {
-				t.Fatalf("case %d (%s): settingsFromWindow: %v", i, text.MenuExit, err)
+				t.Errorf("case %d (%s): settingsFromWindow: %v", i, text.MenuExit, err)
+				continue
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("case %d (%s): read back %+v, want %+v", i, text.MenuExit, got, want)
 			}
+			if loaded, err := unmarshalSettings(marshalSettings(got)); err != nil || !reflect.DeepEqual(loaded, want) {
+				t.Errorf("case %d (%s): after save/load %+v (%v), want %+v", i, text.MenuExit, loaded, err, want)
+			}
+		}
+		procDestroyWindow.Call(settingsWindow)
+		pumpPending()
+	}
+}
+
+// setControls puts s into the settings window's controls the way a user
+// would leave them, independently of addSettingsControls.
+func setControls(hwnd uintptr, s settings) {
+	for _, r := range prefixRadios {
+		setChecked(hwnd, r.id, r.prefix == s.Bindings.Prefix)
+	}
+	for id, vk := range map[int]uint32{idOffKey: s.Bindings.OffKey, idOnKey: s.Bindings.OnKey} {
+		for i, k := range hotkeyKeys {
+			if k.VK == vk {
+				procSendMessageW.Call(dlgItem(hwnd, id), cbSetCurSel, uintptr(i), 0)
+			}
 		}
 	}
+	setChecked(hwnd, idAutoOff, s.AutoOff)
+	setText(hwnd, idTerminals, strings.Join(s.Rules.Terminals, "\r\n"))
+	lines := make([]string, len(s.Rules.AddressBars))
+	for i, r := range s.Rules.AddressBars {
+		lines[i] = r.Exe + ": " + r.Name
+	}
+	setText(hwnd, idAddressBars, strings.Join(lines, "\r\n"))
 }
 
 // TestSmokeNoGUILeaks opens and closes the settings and log windows many
