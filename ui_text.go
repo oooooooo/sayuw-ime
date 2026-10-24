@@ -62,7 +62,7 @@ var uiTextEN = uiText{
 	Cancel:          "Cancel",
 
 	ElevatedTitle:   "sayuw-ime can't control this app",
-	ElevatedFormat:  "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. Run sayuw-ime as administrator to use them there.",
+	ElevatedFormat:  "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. To use them there, run sayuw-ime as administrator from a folder only administrators can write to (see the README).",
 	ElevatedSomeApp: "This app",
 
 	OpenSettingsFailed:  "Failed to open the settings window: %v",
@@ -102,7 +102,7 @@ var uiTextJA = uiText{
 	Cancel:          "キャンセル",
 
 	ElevatedTitle:   "sayuw-ime はこのアプリを操作できません",
-	ElevatedFormat:  "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。使うには sayuw-ime も管理者権限で起動してください。",
+	ElevatedFormat:  "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。使うには、管理者だけが書き込めるフォルダーに置いた sayuw-ime を管理者権限で起動してください(README 参照)。",
 	ElevatedSomeApp: "このアプリ",
 
 	OpenSettingsFailed:  "設定画面を開けませんでした: %v",

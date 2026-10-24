@@ -192,6 +192,12 @@ func initTray(hInstance uintptr) error {
 	}
 	ret, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(msgName)))
 	taskbarCreatedMsg = uint32(ret)
+	// An elevated instance would otherwise never hear from the
+	// (non-elevated) shell: neither that Explorer restarted, which leaves
+	// it without its icon, nor that its icon was clicked.
+	for _, m := range []uintptr{uintptr(taskbarCreatedMsg), wmTrayCallback} {
+		procChangeWindowMessageFilterEx.Call(hwnd, m, msgfltAllow, 0)
+	}
 
 	ensureTrayIcon()
 	return nil

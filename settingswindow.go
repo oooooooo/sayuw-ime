@@ -32,6 +32,9 @@ const (
 	cbAddString     = 0x0143
 	cbGetCurSel     = 0x0147
 	cbSetCurSel     = 0x014E
+	wmActivate      = 0x0006
+	wmSetFocus      = 0x0007
+	waInactive      = 0
 
 	bmGetCheck = 0x00F0
 	bmSetCheck = 0x00F1
@@ -86,6 +89,9 @@ var (
 	procGetDlgItem         = user32.NewProc("GetDlgItem")
 	procGetWindowTextW     = user32.NewProc("GetWindowTextW")
 	procSetWindowTextW     = user32.NewProc("SetWindowTextW")
+	procGetFocus           = user32.NewProc("GetFocus")
+	procSetFocus           = user32.NewProc("SetFocus")
+	procIsChild            = user32.NewProc("IsChild")
 	procMonitorFromPoint   = user32.NewProc("MonitorFromPoint")
 	procGetMonitorInfoW    = user32.NewProc("GetMonitorInfoW")
 	procGetDeviceCaps      = gdi32.NewProc("GetDeviceCaps")
@@ -96,8 +102,13 @@ var (
 	// The message loop passes it to IsDialogMessageW, which is what gives
 	// it Tab navigation, Enter for OK and Esc for Cancel.
 	settingsWindow uintptr
-	settingsFont   uintptr
-	settingsDPI    = 96
+	// settingsFocus is the control to give the keyboard focus whenever the
+	// window gets it: the selected modifier at first, then whichever
+	// control had it when the window was last deactivated — what a dialog
+	// box does, and what a plain window has to do by hand.
+	settingsFocus uintptr
+	settingsFont  uintptr
+	settingsDPI   = 96
 )
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -238,6 +249,9 @@ func addSettingsControls(hwnd uintptr) {
 	s := currentSettings()
 	for _, r := range prefixRadios {
 		setChecked(hwnd, r.id, r.prefix == s.Bindings.Prefix)
+		if r.prefix == s.Bindings.Prefix {
+			settingsFocus = dlgItem(hwnd, r.id)
+		}
 	}
 	for _, id := range []int{idOffKey, idOnKey} {
 		for _, k := range hotkeyKeys {
@@ -331,8 +345,23 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 		}
 		return 0
 
+	case wmActivate:
+		if wParam&0xFFFF == waInactive {
+			if f, _, _ := procGetFocus.Call(); f != 0 {
+				if child, _, _ := procIsChild.Call(hwnd, f); child != 0 {
+					settingsFocus = f
+				}
+			}
+		}
+
+	case wmSetFocus:
+		if settingsFocus != 0 {
+			procSetFocus.Call(settingsFocus)
+		}
+		return 0
+
 	case wmDestroy:
-		settingsWindow = 0
+		settingsWindow, settingsFocus = 0, 0
 		return 0
 	}
 

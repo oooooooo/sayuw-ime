@@ -166,6 +166,14 @@ func logWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 		}
 		return 0
 
+	case wmSetFocus:
+		// So the log can be scrolled and copied from the keyboard right
+		// away.
+		if logEdit != 0 {
+			procSetFocus.Call(logEdit)
+		}
+		return 0
+
 	case wmDestroy:
 		logWindow, logEdit = 0, 0
 		syncLogKeys()

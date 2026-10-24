@@ -120,6 +120,8 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
   exe にはコード署名をしていないので、ほかの PC にコピーして使うと SmartScreen や Smart App Control が起動を止めることがあります。
 - 管理者権限で動いているアプリには、sayuw-ime も管理者権限で動かさないとホットキーが効きません。
   そのようなアプリに切り替えると、トレイアイコンから一度だけ通知します。
+  sayuw-ime を管理者権限で動かすときは、exe を管理者だけが書き込めるフォルダー(`C:\Program Files\sayuw-ime` など)に置いてください。
+  `%LOCALAPPDATA%` に置いたまま管理者権限で動かすと、同じユーザーで動くほかのプログラムが exe を差し替えて、管理者権限を奪えてしまいます。
 - 日本語以外の入力方式(英語配列など)を選んでいるときは、IME ON にしても日本語入力にはなりません。
   sayuw-ime は IME の ON / OFF だけを切り替えます。
 - `task install` / `task start` は WSL から Windows を操作する前提です(WSL のない Windows では使えません)。

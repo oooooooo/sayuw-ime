@@ -525,6 +525,23 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestClearedRuleListsStayCleared(t *testing.T) {
+	s := defaultSettings()
+	s.Rules.Terminals = parseTerminals("")
+	bars, err := parseAddressBars(" \r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Rules.AddressBars = bars
+	got, err := unmarshalSettings(marshalSettings(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Rules.Terminals) != 0 || len(got.Rules.AddressBars) != 0 {
+		t.Errorf("after save and load: %d terminals, %d address bars; want both cleared", len(got.Rules.Terminals), len(got.Rules.AddressBars))
+	}
+}
+
 func TestUnmarshalSettingsFallsBack(t *testing.T) {
 	got, err := unmarshalSettings(`{"version":1,"prefix":"alt","offKey":"lalt","onKey":"bogus","autoOff":true}`)
 	if err != nil {

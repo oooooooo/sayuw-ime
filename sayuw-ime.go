@@ -468,7 +468,7 @@ func formatTerminals(ts []string) string {
 // ignoring blank lines. The name is everything after the first ": ", so
 // it may itself contain colons.
 func parseAddressBars(text string) ([]addressBarRule, error) {
-	var out []addressBarRule
+	out := []addressBarRule{} // non-nil; see splitLines
 	for _, line := range splitLines(text) {
 		exe, name, ok := strings.Cut(line, ":")
 		exe, name = strings.TrimSpace(exe), strings.TrimSpace(name)
@@ -488,8 +488,11 @@ func formatAddressBars(rs []addressBarRule) string {
 	return strings.Join(lines, "\r\n")
 }
 
+// splitLines returns a non-nil slice even for empty text: a nil list is
+// saved as JSON null, which loading reads as "never set" and replaces with
+// the defaults, so a list the user cleared would come back.
 func splitLines(text string) []string {
-	var out []string
+	out := []string{}
 	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			out = append(out, line)
