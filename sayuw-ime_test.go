@@ -639,3 +639,23 @@ func TestRulesCopiedFromLogLoseQuotes(t *testing.T) {
 		t.Errorf("parseTerminals() = %q, want the unpaired quote kept", got)
 	}
 }
+
+// TestRuleCopiedFromLogWithEscapes: formatFocusLog writes values with %q,
+// so a name containing quotes or backslashes appears escaped in the log,
+// and copying it must give back the real name.
+func TestRuleCopiedFromLogWithEscapes(t *testing.T) {
+	name := `Search "web" \ more`
+	logged := formatFocusLog("browser.exe", "C", "R", name)
+	_, quoted, _ := strings.Cut(logged, "name=")
+	bars, err := parseAddressBars("browser.exe: " + quoted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []addressBarRule{{"browser.exe", name}}; !reflect.DeepEqual(bars, want) {
+		t.Errorf("parseAddressBars(%q) = %+v, want %+v", quoted, bars, want)
+	}
+	// A name with quotes inside but not around it is taken as typed.
+	if bars, _ := parseAddressBars(`browser.exe: ` + name); bars[0].Name != name {
+		t.Errorf("unquoted name %q came back as %q", name, bars[0].Name)
+	}
+}

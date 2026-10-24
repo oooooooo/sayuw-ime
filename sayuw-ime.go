@@ -495,15 +495,20 @@ func formatAddressBars(rs []addressBarRule) string {
 // splitLines returns a non-nil slice even for empty text: a nil list is
 // saved as JSON null, which loading reads as "never set" and replaces with
 // the defaults, so a list the user cleared would come back.
-// unquote trims spaces and one pair of double quotes around s. The [focus]
-// log quotes its values (exe="chrome.exe"), so a rule copied from it
-// would otherwise keep the quotes, save fine, and never match.
+// unquote trims spaces and undoes the quoting of a value copied from the
+// [focus] log, which writes values with %q (exe="chrome.exe", and \" or
+// \\ inside). A rule copied with that quoting would otherwise save fine
+// and never match. A value that isn't validly quoted is taken as typed,
+// apart from one pair of surrounding quotes.
 func unquote(s string) string {
 	s = strings.TrimSpace(s)
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		s = strings.TrimSpace(s[1 : len(s)-1])
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return s
 	}
-	return s
+	if u, err := strconv.Unquote(s); err == nil {
+		return strings.TrimSpace(u)
+	}
+	return strings.TrimSpace(s[1 : len(s)-1])
 }
 
 func splitLines(text string) []string {
