@@ -305,8 +305,8 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 			ctrl := isDown(vkControl)
 			alt := isDown(vkMenu)
 			shift := isDown(vkShift)
-			if debug {
-				fmt.Println(formatKeyWithMods(name, ctrl, alt, shift, isDown(vkLWin) || isDown(vkRWin)))
+			if logging() {
+				logLine(formatKeyWithMods(name, ctrl, alt, shift, isDown(vkLWin) || isDown(vkRWin)))
 			}
 
 			var alreadyDown bool
@@ -319,8 +319,8 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 
 			if action := imeHotkeyAction(kb.VkCode, alreadyDown, prefix, shift, ctrl, alt); action != imeActionNone {
 				setIMEOpenStatus(action == imeActionOn)
-				if debug {
-					fmt.Println(formatIMEActionLog(action))
+				if logging() {
+					logLine(formatIMEActionLog(action))
 				}
 
 				if !passThrough {

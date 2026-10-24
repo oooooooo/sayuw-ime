@@ -27,8 +27,8 @@ launching terminal instead of detaching.
 
 A notification-area (tray) icon is the running process's only UI: its
 right-click menu toggles that same key logging (`Show pressed keys`,
-allocating a console to print into when there isn't one) and quits the
-process (`Exit`). Without it a detached, silent, window-less process could
+which opens a log window of the process's own) and quits the process
+(`Exit`). Without it a detached, silent, window-less process could
 only be killed from Task Manager.
 
 The binary embeds an icon and version-info resource (product name
@@ -141,22 +141,25 @@ logic can be tested without a Windows host:
   need in order to receive messages; its messages arrive through the same
   `GetMessageW` loop in `main.go`. Menu commands come back as `WM_COMMAND`
   with `menuIDDebug`/`menuIDExit`. Points worth knowing:
-  - `setDebug` flips the same `debug` var the `-debug` flag sets, so the
-    hook callback needs no notion of where logging was turned on. Both run
-    on the message-loop thread, so the var needs no synchronization.
-  - Turning logging on in a background process means there is no stdout:
-    `ensureDebugConsole` calls `AllocConsole` and repoints `os.Stdout` at
-    `CONOUT$` (the inherited stdout belongs to the detached, console-less
-    launch). It deliberately does nothing when a console already exists —
-    that one belongs to the user's `-foreground` terminal and must not be
-    freed. `disableConsoleClose` then strips `SC_CLOSE` from that
-    console's system menu, because closing a console kills every process
-    attached to it, i.e. the hook.
+  - `menuIDDebug` calls `toggleLogWindow` (see `logwindow.go`); the
+    menu item's check mark reflects whether the log window is open.
   - `TaskbarCreated` (a registered broadcast message) is handled because
     an Explorer restart silently drops every tray icon, which would leave
     a login-resident process with no UI at all.
   - The icon is loaded by the resource name `APP`, which is the group name
     `winres/winres.json` gives it.
+- **`logwindow.go`** (`//go:build windows`) — the log window `Show pressed
+  keys` opens: a top-level window holding one read-only multiline EDIT
+  control, capped at `maxLogLines`. All log output goes through `logLine`,
+  which prints to stdout under `-debug` and appends to the log window when
+  it's open; `logging()` (`debug || logWindow != 0`) is what callers check
+  before doing work only a log needs. It replaced an `AllocConsole`
+  console because closing a console kills every process attached to it,
+  i.e. the hook — and with Windows Terminal as the default console host,
+  stripping `SC_CLOSE` from it didn't reliably prevent that (the allocated
+  console also came up hidden after a `HideWindow` launch). Closing the log
+  window (`WM_DESTROY` zeroes `logWindow`) just turns logging off. Like
+  everything else it runs on the message-loop thread, so no locking.
 - **`focus.go`** (`//go:build windows`) — a `SetWinEventHook`
   (`EVENT_OBJECT_FOCUS`, out-of-context, so it is delivered through the
   same `GetMessageW` loop) that turns the IME off (via `setIMEOpenStatus`)
@@ -173,7 +176,7 @@ logic can be tested without a Windows host:
   `APNGWndCls`) is such a popup, lives in the host app's process, and
   reports focus when it opens. `lastFocusExe` is seeded from the
   foreground window at startup so the first event isn't mistaken for
-  focus arriving from another app. While `debug` is on it
+  focus arriving from another app. While `logging()` it
   also logs each focus change's exe name, window class, and MSAA role/name
   (`AccessibleObjectFromEvent` + raw `IAccessible` vtable calls via
   `comCall`) — that log is how the matching rules were found. Querying

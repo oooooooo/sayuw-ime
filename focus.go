@@ -2,8 +2,8 @@
 
 // Focus-change watching: forces the IME off when focus enters a field
 // where Japanese input is almost never wanted (see shouldForceIMEOff), and
-// under -debug logs every focus change, since what Windows reports for a
-// given field can only be observed on a real desktop.
+// while logging (see logging) logs every focus change, since what Windows
+// reports for a given field can only be observed on a real desktop.
 package main
 
 import (
@@ -101,7 +101,7 @@ func initFocusWatch() error {
 }
 
 func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTime uintptr) uintptr {
-	if hwnd == 0 || (!debug && !autoOff) {
+	if hwnd == 0 || (!logging() && !autoOff) {
 		return 0
 	}
 	exe := windowProcessName(hwnd)
@@ -111,11 +111,11 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 	// the apps whose rule actually needs the role and name.
 	var role uint32
 	var name string
-	if debug || focusNeedsAccessible(exe) {
+	if logging() || focusNeedsAccessible(exe) {
 		role, name = accessibleRoleAndName(hwnd, idObject, idChild)
 	}
-	if debug {
-		fmt.Println(formatFocusLog(exe, windowClassName(hwnd), roleText(role), name))
+	if logging() {
+		logLine(formatFocusLog(exe, windowClassName(hwnd), roleText(role), name))
 	}
 
 	// An IME's candidate window lives in the process it serves and reports
@@ -136,8 +136,8 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 
 	if autoOff && shouldForceIMEOff(prevExe, exe, role, name) {
 		setIMEOpenStatus(false)
-		if debug {
-			fmt.Println(formatIMEActionLog(imeActionOff), "(auto)")
+		if logging() {
+			logLine(formatIMEActionLog(imeActionOff) + " (auto)")
 		}
 	}
 	return 0

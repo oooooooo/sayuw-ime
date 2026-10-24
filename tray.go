@@ -8,7 +8,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"syscall"
 	"unsafe"
 )
@@ -38,10 +37,6 @@ const (
 	mfByCommand = 0x00000000
 
 	tpmRightButton = 0x0002
-
-	scClose = 0xF060
-
-	swShow = 5
 
 	imageIcon      = 1
 	idiApplication = 32512
@@ -114,27 +109,14 @@ var (
 	procLoadImageW            = user32.NewProc("LoadImageW")
 	procLoadIconW             = user32.NewProc("LoadIconW")
 	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
-	procGetSystemMenu         = user32.NewProc("GetSystemMenu")
-	procDeleteMenu            = user32.NewProc("DeleteMenu")
-	procGetConsoleWindow      = kernel32.NewProc("GetConsoleWindow")
-	procAllocConsole          = kernel32.NewProc("AllocConsole")
-	procFreeConsole           = kernel32.NewProc("FreeConsole")
-	procShowWindow            = user32.NewProc("ShowWindow")
 
-	trayWindow uintptr
-	trayIcon   uintptr
+	trayWindow   uintptr
+	trayIcon     uintptr
+	trayInstance uintptr
 
 	// taskbarCreatedMsg is Explorer's "I just restarted" broadcast; see
 	// trayWndProc.
 	taskbarCreatedMsg uint32
-
-	// debugConsole is the console this process allocated for itself to have
-	// somewhere to print pressed keys, and origStdout the (console-less)
-	// stdout it replaced. Both are nil/unused when the user launched us
-	// with -foreground, since then we print to their terminal instead and
-	// must not free it.
-	debugConsole *os.File
-	origStdout   = os.Stdout
 )
 
 // initTray creates the hidden window that receives the tray icon's mouse
@@ -175,6 +157,7 @@ func initTray(hInstance uintptr) error {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
 	trayWindow = hwnd
+	trayInstance = hInstance
 	trayIcon = loadTrayIcon(hInstance)
 
 	msgName, err := syscall.UTF16PtrFromString("TaskbarCreated")
@@ -245,7 +228,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 	case message == wmCommand:
 		switch uint32(wParam) & 0xFFFF {
 		case menuIDDebug:
-			setDebug(!debug)
+			toggleLogWindow()
 		case menuIDExit:
 			procDestroyWindow.Call(hwnd)
 		}
@@ -276,7 +259,7 @@ func showTrayMenu(hwnd uintptr) {
 	defer procDestroyMenu.Call(menu)
 
 	debugFlags := uintptr(mfString)
-	if debug {
+	if logWindow != 0 {
 		debugFlags |= mfChecked
 	}
 	appendMenuItem(menu, debugFlags, menuIDDebug, menuLabelDebug)
@@ -300,78 +283,4 @@ func appendMenuItem(menu, flags uintptr, id uint32, text string) {
 		return
 	}
 	procAppendMenuW.Call(menu, flags, uintptr(id), uintptr(unsafe.Pointer(label)))
-}
-
-// setDebug turns per-key logging on and off from the tray menu, attaching a
-// console first when there's none to print to. Failing to get a console
-// leaves logging off rather than enabling a mode whose entire output would
-// be discarded; the unchecked menu item is the only feedback available at
-// that point.
-func setDebug(on bool) {
-	if on == debug {
-		return
-	}
-	if !on {
-		debug = false
-		releaseDebugConsole()
-		return
-	}
-	if err := ensureDebugConsole(); err != nil {
-		return
-	}
-	debug = true
-	fmt.Println("win-win-ime: logging pressed keys; hotkey prefix is", hotkeyPrefixName(prefix))
-}
-
-func ensureDebugConsole() error {
-	// A -foreground process already has the user's terminal; printing there
-	// is what they asked for, and it isn't ours to allocate or free.
-	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd != 0 {
-		return nil
-	}
-	if ret, _, err := procAllocConsole.Call(); ret == 0 {
-		return fmt.Errorf("AllocConsole: %w", err)
-	}
-	// The freshly allocated console is reachable only through CONOUT$: the
-	// stdout this process inherited was the detached (console-less) one.
-	f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0)
-	if err != nil {
-		procFreeConsole.Call()
-		return err
-	}
-	debugConsole = f
-	os.Stdout = f
-	// AllocConsole takes the console window's initial visibility from this
-	// process's STARTUPINFO, which a launcher may have set to hidden.
-	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd != 0 {
-		procShowWindow.Call(hwnd, swShow)
-	}
-	disableConsoleClose()
-	return nil
-}
-
-func releaseDebugConsole() {
-	if debugConsole == nil {
-		return
-	}
-	os.Stdout = origStdout
-	debugConsole.Close()
-	debugConsole = nil
-	procFreeConsole.Call()
-}
-
-// disableConsoleClose greys out the debug console's [X] button. Closing a
-// console window terminates every process attached to it, so one stray
-// click there would take the hook down with it; unchecking the tray menu
-// item is the way back out.
-func disableConsoleClose() {
-	hwnd, _, _ := procGetConsoleWindow.Call()
-	if hwnd == 0 {
-		return
-	}
-	menu, _, _ := procGetSystemMenu.Call(hwnd, 0)
-	if menu == 0 {
-		return
-	}
-	procDeleteMenu.Call(menu, scClose, mfByCommand)
 }

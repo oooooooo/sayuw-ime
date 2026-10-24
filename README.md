@@ -129,13 +129,12 @@ taskkill /F /PID 1234
 トレイアイコンを右クリックすると次の 2 つを選べます。
 
 - `Show pressed keys` — 押したキーのログ表示を ON / OFF します。ON にすると
-  コンソールウィンドウが開き、`A` / `Ctrl+C` / `Alt+Shift+F5` といった
+  ログウィンドウが開き、`A` / `Ctrl+C` / `Alt+Shift+F5` といった
   押したキーと、IME ホットキーの発火(`[win-win-ime] IME OFF` /
-  `[win-win-ime] IME ON`)が出力されます。OFF にするとコンソールは閉じます
-  (メニューにはチェックマークで現在の状態が出ます)。
-  このコンソールは閉じると win-win-ime 本体も道連れに終了してしまうため、
-  ウィンドウの [×] ボタンは無効化してあります。表示を消すときはメニューから
-  OFF にしてください。
+  `[win-win-ime] IME ON`)、フォーカスの移動(`[focus] ...`)が表示されます
+  (メニューにはチェックマークで現在の状態が出ます)。ログウィンドウを
+  閉じるか、メニューでもう一度選ぶと、ログ表示は OFF になります。
+  ログウィンドウを閉じても win-win-ime 本体は動き続けます。
 - `Exit` — win-win-ime を終了します。
 
 `-debug` を付けて起動した場合は、最初からログ表示が ON の状態になります
@@ -288,10 +287,13 @@ task clean    # 生成物の削除
   (`Shell_NotifyIconW`)と、その右クリックメニュー(`TrackPopupMenu`)を
   担当する。メッセージ受け取り用に非表示ウィンドウを 1 つ作る
   (`Shell_NotifyIcon` も `TrackPopupMenu` も HWND を要求するため)。
-  `Show pressed keys` を ON にしたときは `AllocConsole` + `CONOUT$` で
-  コンソールを用意して `os.Stdout` を差し替える(バックグラウンドの
-  プロセスには出力先が無いため)。エクスプローラー再起動時の
+  エクスプローラー再起動時の
   `TaskbarCreated` ブロードキャストを受けてアイコンを再登録する。
+- `logwindow.go`: `//go:build windows` タグ付き。`Show pressed keys` で
+  開くログウィンドウ(EDIT コントロール 1 つ)。コンソールを使わないのは、
+  コンソールを閉じると、それに接続しているプロセス(win-win-ime 本体)も
+  終了するため。ログ出力はすべて `logLine` を通り、`-debug` なら標準出力へ、
+  ログウィンドウが開いていればそこへ書く。
 - `win-win-ime.go`: OS 非依存の純粋ロジック（キー名の lParam 組み立て、
   修飾キー付き文字列のフォーマット、IME ホットキー判定 `imeHotkeyAction`
   とログ整形 `formatIMEActionLog`、`-prefix` の値をパースする
