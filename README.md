@@ -132,8 +132,10 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
 ```sh
 task          # fmt -> vet -> test -> build
 task test     # OS に依存しないロジックのテスト(Linux でも実行できる)
+task smoke    # Windows 上でのテスト(WSL から実行。画面の外でウィンドウを開き、画像を smoke-out/ に保存)
 task build    # sayuw-ime.exe を生成する
 task clean    # 生成物を削除する
 ```
 
-実装の詳細は [AGENTS.md](AGENTS.md) を参照してください。
+開発の規約は [AGENTS.md](AGENTS.md)、
+設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。
