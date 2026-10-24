@@ -1,7 +1,7 @@
 //go:build windows
 
 // Notification-area (system tray) icon and its right-click menu. A
-// background win-win-ime has no window and no console, so the tray icon is
+// background sayuw-ime has no window and no console, so the tray icon is
 // the only way to see that it's running, turn key logging on, or quit it
 // without Task Manager.
 package main
@@ -127,11 +127,11 @@ var (
 // shown: it exists only because Shell_NotifyIcon and TrackPopupMenu both
 // need an HWND to deliver messages to.
 func initTray(hInstance uintptr) error {
-	className, err := syscall.UTF16PtrFromString("WinWinIMETrayWindow")
+	className, err := syscall.UTF16PtrFromString("SayuwIMETrayWindow")
 	if err != nil {
 		return err
 	}
-	windowName, err := syscall.UTF16PtrFromString("win-win-ime")
+	windowName, err := syscall.UTF16PtrFromString("sayuw-ime")
 	if err != nil {
 		return err
 	}
@@ -258,7 +258,7 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 
 	// Explorer restarting wipes every notification-area icon, and it
 	// broadcasts this so long-lived apps can put theirs back — without it a
-	// login-resident win-win-ime would silently lose its only UI.
+	// login-resident sayuw-ime would silently lose its only UI.
 	case taskbarCreatedMsg != 0 && message == taskbarCreatedMsg:
 		_ = addTrayIcon()
 		return 0

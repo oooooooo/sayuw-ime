@@ -150,7 +150,7 @@ func hotkeyPrefixKeyName(p hotkeyPrefix) string {
 // the user which prefix it was started with.
 func formatTrayTooltip(p hotkeyPrefix) string {
 	key := hotkeyPrefixKeyName(p)
-	return fmt.Sprintf("win-win-ime: %s+LeftWin = IME OFF, %s+RightWin = IME ON", key, key)
+	return fmt.Sprintf("sayuw-ime: %s+LeftWin = IME OFF, %s+RightWin = IME ON", key, key)
 }
 
 // formatIMEActionLog renders the console line for an IME hotkey firing, or
@@ -158,9 +158,9 @@ func formatTrayTooltip(p hotkeyPrefix) string {
 func formatIMEActionLog(a imeAction) string {
 	switch a {
 	case imeActionOff:
-		return "[win-win-ime] IME OFF"
+		return "[sayuw-ime] IME OFF"
 	case imeActionOn:
-		return "[win-win-ime] IME ON"
+		return "[sayuw-ime] IME ON"
 	default:
 		return ""
 	}

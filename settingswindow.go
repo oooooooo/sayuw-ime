@@ -2,7 +2,7 @@
 
 // The settings window the tray menu's "Settings..." opens: the GUI for the
 // options that otherwise only existed as command-line flags, so a
-// login-resident win-win-ime can be reconfigured without editing its
+// login-resident sayuw-ime can be reconfigured without editing its
 // registered command line.
 package main
 
@@ -44,7 +44,7 @@ const (
 	smCYScreen   = 1
 	mbIconError  = 0x10
 
-	settingsWindowTitle = "win-win-ime settings"
+	settingsWindowTitle = "sayuw-ime settings"
 
 	// Client-area size and layout, in 96-DPI pixels (see dpiScale).
 	settingsClientW = 380
@@ -87,7 +87,7 @@ func openSettingsWindow() {
 }
 
 func createSettingsWindow() error {
-	className, err := syscall.UTF16PtrFromString("WinWinIMESettingsWindow")
+	className, err := syscall.UTF16PtrFromString("SayuwIMESettingsWindow")
 	if err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 	}
 
 	// Registering again even when already registered rewrites an entry
-	// made by an older win-win-ime with flags on its command line, which
+	// made by an older sayuw-ime with flags on its command line, which
 	// would otherwise override these settings at every login.
 	var err error
 	if isChecked(hwnd, idStartup) {
@@ -282,6 +282,6 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 
 func showError(owner uintptr, msg string) {
 	text, _ := syscall.UTF16PtrFromString(msg)
-	title, _ := syscall.UTF16PtrFromString("win-win-ime")
+	title, _ := syscall.UTF16PtrFromString("sayuw-ime")
 	procMessageBoxW.Call(owner, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), mbIconError)
 }

@@ -19,7 +19,7 @@
           "name": "",
           "version": ""
         },
-        "description": "Shift+Win IME toggle hotkey",
+        "description": "Left/Right Win IME off/on hotkey",
         "minimum-os": "win7",
         "execution-level": "as invoker",
         "ui-access": false,
@@ -48,14 +48,14 @@
           "0409": {
             "Comments": "",
             "CompanyName": "oooooooo",
-            "FileDescription": "Win-Win IME (Shift+Win IME toggle)",
+            "FileDescription": "Sayuw IME (Left/Right Win IME off/on)",
             "FileVersion": "1.0.0.0",
-            "InternalName": "win-win-ime",
+            "InternalName": "sayuw-ime",
             "LegalCopyright": "",
             "LegalTrademarks": "",
-            "OriginalFilename": "win-win-ime.exe",
+            "OriginalFilename": "sayuw-ime.exe",
             "PrivateBuild": "",
-            "ProductName": "Win-Win IME",
+            "ProductName": "Sayuw IME",
             "ProductVersion": "1.0.0.0",
             "SpecialBuild": ""
           }

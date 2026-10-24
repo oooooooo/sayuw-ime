@@ -82,7 +82,7 @@ func initFocusWatch() error {
 
 	// Without this, the first focus event after startup always looks like
 	// focus arriving from another app, even when it is within the app that
-	// was already in front (e.g. the terminal win-win-ime was started from).
+	// was already in front (e.g. the terminal sayuw-ime was started from).
 	if fg, _, _ := procGetForegroundWindow.Call(); fg != 0 {
 		lastFocusExe = windowProcessName(fg)
 	}

@@ -1,7 +1,7 @@
 //go:build windows
 
 // The log window the tray menu's "Show pressed keys" opens. It is a plain
-// window of win-win-ime's own rather than a console: closing a console
+// window of sayuw-ime's own rather than a console: closing a console
 // kills every process attached to it, i.e. the resident hook, and with
 // Windows Terminal as the default console host the console's close button
 // may not even be disableable. Closing this window only turns logging off.
@@ -40,7 +40,7 @@ const (
 	idcArrow       = 32512
 	defaultGUIFont = 17
 
-	logWindowTitle = "win-win-ime - pressed keys"
+	logWindowTitle = "sayuw-ime - pressed keys"
 
 	// maxLogLines bounds the log window's text so a window left open for
 	// days doesn't grow without limit; the oldest lines are dropped.
@@ -86,11 +86,11 @@ func toggleLogWindow() {
 	if err := openLogWindow(); err != nil {
 		return
 	}
-	logLine("win-win-ime: logging pressed keys; hotkey prefix is " + hotkeyPrefixName(prefix))
+	logLine("sayuw-ime: logging pressed keys; hotkey prefix is " + hotkeyPrefixName(prefix))
 }
 
 func openLogWindow() error {
-	className, err := syscall.UTF16PtrFromString("WinWinIMELogWindow")
+	className, err := syscall.UTF16PtrFromString("SayuwIMELogWindow")
 	if err != nil {
 		return err
 	}

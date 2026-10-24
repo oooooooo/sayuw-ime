@@ -168,8 +168,8 @@ func TestFormatTrayTooltip(t *testing.T) {
 		p    hotkeyPrefix
 		want string
 	}{
-		{"ctrl", prefixCtrl, "win-win-ime: Ctrl+LeftWin = IME OFF, Ctrl+RightWin = IME ON"},
-		{"shift", prefixShift, "win-win-ime: Shift+LeftWin = IME OFF, Shift+RightWin = IME ON"},
+		{"ctrl", prefixCtrl, "sayuw-ime: Ctrl+LeftWin = IME OFF, Ctrl+RightWin = IME ON"},
+		{"shift", prefixShift, "sayuw-ime: Shift+LeftWin = IME OFF, Shift+RightWin = IME ON"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -192,8 +192,8 @@ func TestFormatIMEActionLog(t *testing.T) {
 		a    imeAction
 		want string
 	}{
-		{"off", imeActionOff, "[win-win-ime] IME OFF"},
-		{"on", imeActionOn, "[win-win-ime] IME ON"},
+		{"off", imeActionOff, "[sayuw-ime] IME OFF"},
+		{"on", imeActionOn, "[sayuw-ime] IME ON"},
 		{"none", imeActionNone, ""},
 	}
 	for _, tt := range tests {

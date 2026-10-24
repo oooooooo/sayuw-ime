@@ -1,6 +1,6 @@
 //go:build windows
 
-// win-win-ime installs a global low-level keyboard hook and logs every key
+// sayuw-ime installs a global low-level keyboard hook and logs every key
 // press to the console, regardless of which window has focus (Chrome,
 // a WSL terminal running vim, etc.) since the hook sits below per-app
 // input routing at the Windows message level.
@@ -38,7 +38,7 @@ const (
 	// runKeyPath is where Windows looks for per-user auto-start entries;
 	// no admin rights required, unlike the HKLM equivalent.
 	runKeyPath   = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValueName = "win-win-ime"
+	runValueName = "sayuw-ime"
 
 	// detachedProcess/createNewProcessGroup make the relaunched copy own no
 	// console and no longer belong to the launching terminal's process
@@ -49,7 +49,7 @@ const (
 
 	// detachedEnvVar marks the relaunched copy so it installs the hook
 	// instead of relaunching itself again, forever.
-	detachedEnvVar = "WIN_WIN_IME_DETACHED"
+	detachedEnvVar = "SAYUW_IME_DETACHED"
 )
 
 type kbdllhookstruct struct {
@@ -336,9 +336,9 @@ func main() {
 	flag.BoolVar(&debug, "debug", false,
 		"print per-key and IME hotkey activity to the console (default: silent)")
 	startup := flag.Bool("startup", false,
-		"register win-win-ime to run automatically at Windows login, then start monitoring")
+		"register sayuw-ime to run automatically at Windows login, then start monitoring")
 	uninstall := flag.Bool("uninstall", false,
-		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
+		"remove sayuw-ime from Windows login startup and exit, without starting monitoring")
 	// -prefix / -auto-off only override the saved settings for this run
 	// (see settings.applyFlag); their variables are unused.
 	flag.String("prefix", "ctrl",
@@ -367,7 +367,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "failed to remove startup entry:", err)
 			os.Exit(1)
 		}
-		fmt.Println("win-win-ime: removed from Windows login startup")
+		fmt.Println("sayuw-ime: removed from Windows login startup")
 		return
 	}
 
@@ -376,9 +376,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, "failed to register startup entry:", err)
 			os.Exit(1)
 		}
-		fmt.Println("win-win-ime: registered to run automatically at Windows login")
+		fmt.Println("sayuw-ime: registered to run automatically at Windows login")
 		if len(visitedFlagArgs("startup", "uninstall", "debug", "foreground")) > 0 {
-			fmt.Println("win-win-ime: options given here apply to this run only; save them from the tray menu's Settings to keep them at login")
+			fmt.Println("sayuw-ime: options given here apply to this run only; save them from the tray menu's Settings to keep them at login")
 		}
 	}
 
@@ -392,7 +392,7 @@ func main() {
 		}
 		// /F is not optional: the detached copy owns no window or console
 		// for taskkill's graceful path to close.
-		fmt.Printf("win-win-ime: running in the background (pid %d); stop it with: taskkill /F /PID %d\n", pid, pid)
+		fmt.Printf("sayuw-ime: running in the background (pid %d); stop it with: taskkill /F /PID %d\n", pid, pid)
 		return
 	}
 
@@ -426,10 +426,10 @@ func main() {
 	}
 
 	if debug {
-		fmt.Println("win-win-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")
-		fmt.Println("win-win-ime: hotkey prefix is", hotkeyPrefixName(prefix))
+		fmt.Println("sayuw-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")
+		fmt.Println("sayuw-ime: hotkey prefix is", hotkeyPrefixName(prefix))
 		if passThrough {
-			fmt.Println("win-win-ime: -pass-through set, IME hotkeys will propagate to other apps")
+			fmt.Println("sayuw-ime: -pass-through set, IME hotkeys will propagate to other apps")
 		}
 	}
 

@@ -4,7 +4,8 @@ This file provides guidance to AI coding agents when working with code in this r
 
 ## What this is
 
-`win-win-ime` is a Windows CLI tool that installs a global low-level keyboard
+`sayuw-ime` (named for the left/right — 左右, "sayu" — W(in) keys; formerly
+`win-win-ime`) is a Windows CLI tool that installs a global low-level keyboard
 hook (`WH_KEYBOARD_LL`) to drive a global IME hotkey: `<prefix>+LeftWin` turns
 the focused window's Japanese IME off, `<prefix>+RightWin` turns it on, where
 `<prefix>` is Ctrl by default — chosen to match Ctrl+Space, the common IME
@@ -33,13 +34,13 @@ process's own) and quits the process (`Exit`). Without it a detached,
 silent, window-less process could only be killed from Task Manager.
 
 Settings (`-prefix`, `-auto-off`) are stored in
-`HKCU\Software\win-win-ime` and edited in the settings window. The flags
+`HKCU\Software\sayuw-ime` and edited in the settings window. The flags
 of the same names override the stored values for that one run and are
 never saved (`settings.applyFlag`, applied via `flag.Visit` so only
 explicitly-passed flags count).
 
 The binary embeds an icon and version-info resource (product name
-"Win-Win IME", see `winres/`) so Windows' Settings/Task Manager startup
+"Sayuw IME", see `winres/`) so Windows' Settings/Task Manager startup
 lists show it as a named app with an icon rather than a raw registry path
 when registered via `-startup` — but only if the registered exe lives on a
 native Windows path (e.g. under `/mnt/c/...`). `registerStartup` writes
@@ -55,14 +56,14 @@ Task runner: [Task](https://taskfile.dev/) (`Taskfile.yml`).
 
 ```sh
 task           # fmt -> vet -> test -> build, in that order
-task build     # cross-compile win-win-ime.exe for windows/amd64 (after winres)
+task build     # cross-compile sayuw-ime.exe for windows/amd64 (after winres)
 task winres    # winres/ -> rsrc_windows_amd64.syso (icon, version info)
-task install   # build, copy the exe to %LOCALAPPDATA%\win-win-ime (see below)
+task install   # build, copy the exe to %LOCALAPPDATA%\sayuw-ime (see below)
 task start     # (re)start the installed exe; flags after --: task start -- -debug
 task test      # go test ./... (only exercises the OS-independent logic)
 task vet       # go vet ./... under GOOS=windows (the only supported target)
 task fmt       # gofmt -w .
-task clean     # remove win-win-ime.exe
+task clean     # remove sayuw-ime.exe
 ```
 
 `task install`'s `INSTALL_DIR` var shells out to `cmd.exe /c echo
@@ -122,7 +123,7 @@ logic can be tested without a Windows host:
     that shares the launching terminal's console dies with that console
     (`CTRL_CLOSE_EVENT`), so outliving the terminal requires an actual
     detached child, not a flag on this process. The child is told apart by
-    the `WIN_WIN_IME_DETACHED` env var (rather than a hidden flag, to keep
+    the `SAYUW_IME_DETACHED` env var (rather than a hidden flag, to keep
     it off the CLI surface) — without that check it would relaunch itself
     forever. `visitedFlagArgs` renders the explicitly-passed flags for the
     child's command line, so one-run overrides survive the relaunch.
@@ -203,7 +204,7 @@ logic can be tested without a Windows host:
   `comCall`) — that log is how the matching rules were found. Querying
   MSAA makes Chrome build its accessibility tree, so outside of logging it
   is only done for exes `focusNeedsAccessible` names.
-- **`win-win-ime.go`** — OS-independent pure functions with no build tag,
+- **`sayuw-ime.go`** — OS-independent pure functions with no build tag,
   so they compile and test on any platform:
   - `buildKeyLParam` packs a scan code into the legacy `WM_KEYDOWN`-style
     `lParam` format `GetKeyNameTextW` expects.
@@ -228,11 +229,11 @@ logic can be tested without a Windows host:
     rules (all of Windows Terminal; Chrome only when the focused element
     is `ROLE_SYSTEM_TEXT` named one of `chromeAddressBarNames`, which is
     localized and so lists one name per Chrome UI language).
-- **`win-win-ime_test.go`** — tests for the above; this is what
+- **`sayuw-ime_test.go`** — tests for the above; this is what
   `task test` actually runs since `main.go` is excluded on non-Windows
   hosts.
 - **`winres/`** — `go-winres` input: `winres.json` (icon group + version
-  info, e.g. `ProductName: "Win-Win IME"`) and `icon-*.png` (one PNG per
+  info, e.g. `ProductName: "Sayuw IME"`) and `icon-*.png` (one PNG per
   target resolution — go-winres decodes each via Go's standard `image`
   package, which is why these are plain PNGs rather than a pre-built
   `.ico`; feeding it a `.ico` directly fails with "image: unknown
@@ -242,5 +243,5 @@ logic can be tested without a Windows host:
   `go:generate` wiring needed). The `.syso` is gitignored like the `.exe`.
 
 When adding new Win32-touching behavior, prefer extracting any pure
-computation (formatting, bit-packing, lookups) into `win-win-ime.go` so it
+computation (formatting, bit-packing, lookups) into `sayuw-ime.go` so it
 stays testable from Linux/WSL rather than growing `main.go`/`tray.go`.

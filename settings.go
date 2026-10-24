@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	settingsKeyPath = `Software\win-win-ime`
+	settingsKeyPath = `Software\sayuw-ime`
 
 	regDWORD = 4
 
