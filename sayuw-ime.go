@@ -549,11 +549,14 @@ func (s *settings) applyFlag(name, value string) error {
 // registry value, so a save replaces them all at once and can't leave new
 // values mixed with old ones.
 type savedSettings struct {
-	Version     int              `json:"version"`
-	Prefix      string           `json:"prefix"`
-	OffKey      string           `json:"offKey"`
-	OnKey       string           `json:"onKey"`
-	AutoOff     bool             `json:"autoOff"`
+	Version int    `json:"version"`
+	Prefix  string `json:"prefix"`
+	OffKey  string `json:"offKey"`
+	OnKey   string `json:"onKey"`
+	// AutoOff is a pointer so a missing value (an older document, or a
+	// hand-edited one) can be told apart from false and get the default.
+	// Any boolean added later needs the same treatment.
+	AutoOff     *bool            `json:"autoOff"`
 	Terminals   []string         `json:"terminals"`
 	AddressBars []addressBarRule `json:"addressBars"`
 }
@@ -564,7 +567,7 @@ func marshalSettings(s settings) string {
 		Prefix:      hotkeyPrefixName(s.Bindings.Prefix),
 		OffKey:      hotkeyKeyName(s.Bindings.OffKey),
 		OnKey:       hotkeyKeyName(s.Bindings.OnKey),
-		AutoOff:     s.AutoOff,
+		AutoOff:     &s.AutoOff,
 		Terminals:   s.Rules.Terminals,
 		AddressBars: s.Rules.AddressBars,
 	})
@@ -594,7 +597,9 @@ func unmarshalSettings(text string) (settings, error) {
 	if b.validate() == nil {
 		s.Bindings = b
 	}
-	s.AutoOff = v.AutoOff
+	if v.AutoOff != nil {
+		s.AutoOff = *v.AutoOff
+	}
 	// A saved empty list stays empty (the user cleared it); a missing one
 	// (null) gets the defaults.
 	if v.Terminals != nil {

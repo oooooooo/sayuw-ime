@@ -542,6 +542,28 @@ func TestClearedRuleListsStayCleared(t *testing.T) {
 	}
 }
 
+func TestUnmarshalSettingsAutoOffDefault(t *testing.T) {
+	tests := []struct {
+		json string
+		want bool
+	}{
+		{`{}`, true},
+		{`{"version":1}`, true},
+		{`{"autoOff":null}`, true},
+		{`{"autoOff":false}`, false},
+		{`{"autoOff":true}`, true},
+	}
+	for _, tt := range tests {
+		got, err := unmarshalSettings(tt.json)
+		if err != nil {
+			t.Fatalf("unmarshalSettings(%s): %v", tt.json, err)
+		}
+		if got.AutoOff != tt.want {
+			t.Errorf("unmarshalSettings(%s).AutoOff = %v, want %v", tt.json, got.AutoOff, tt.want)
+		}
+	}
+}
+
 func TestUnmarshalSettingsFallsBack(t *testing.T) {
 	got, err := unmarshalSettings(`{"version":1,"prefix":"alt","offKey":"lalt","onKey":"bogus","autoOff":true}`)
 	if err != nil {
