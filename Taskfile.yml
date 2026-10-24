@@ -19,7 +19,10 @@ tasks:
       GOOS: windows
       GOARCH: amd64
     cmds:
-      - go build -o {{.BINARY}} .
+      # -H=windowsgui builds a GUI-subsystem exe, so launching it at login
+      # doesn't flash a console window (it attaches to the launching
+      # terminal's console itself when it has something to print).
+      - go build -ldflags=-H=windowsgui -o {{.BINARY}} .
     sources:
       - "*.go"
       - go.mod
@@ -41,11 +44,16 @@ tasks:
     desc: Copy the built exe to %LOCALAPPDATA%\sayuw-ime, the native Windows path -startup requires (see README)
     deps: [build]
     vars:
-      # Resolves the Windows user's profile dir via WSL interop (not
-      # $USER/$HOME, which are the WSL-side identity) rather than
-      # hardcoding a username, so this works for whoever runs it.
+      # Asks Windows (via WSL interop) for the current Windows user's
+      # LocalAppData rather than using $USER/$HOME, which are the WSL-side
+      # identity. PowerShell is told to answer in UTF-8: cmd.exe's echo
+      # would answer in the console code page (CP932 on Japanese Windows),
+      # which garbles a non-ASCII user name before wslpath sees it.
       INSTALL_DIR: &install_dir
-        sh: wslpath -u "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n')/AppData/Local/sayuw-ime"
+        sh: >-
+          wslpath -u "$(powershell.exe -NoProfile -NonInteractive -Command
+          '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:LOCALAPPDATA'
+          | tr -d '\r\n')/sayuw-ime"
     cmds:
       - mkdir -p "{{.INSTALL_DIR}}"
       # Windows refuses to overwrite a running exe, and a login-resident
@@ -65,8 +73,9 @@ tasks:
       # Stop the running copy first so a restart never leaves two hooks
       # both acting on every hotkey.
       - taskkill.exe /F /IM {{.BINARY}} >/dev/null 2>&1 || true
-      # The exe detaches itself into the background and this returns,
-      # printing its pid; -debug/-foreground keep it in this terminal.
+      # The exe detaches itself into the background and this returns once
+      # that copy reports it's up; -debug/-foreground keep it in this
+      # terminal.
       - '"{{.INSTALL_DIR}}/{{.BINARY}}" {{.CLI_ARGS}}'
 
   test:

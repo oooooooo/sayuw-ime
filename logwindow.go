@@ -40,8 +40,6 @@ const (
 	idcArrow       = 32512
 	defaultGUIFont = 17
 
-	logWindowTitle = "sayuw-ime - pressed keys"
-
 	// maxLogLines bounds the log window's text so a window left open for
 	// days doesn't grow without limit; the oldest lines are dropped.
 	maxLogLines = 1000
@@ -68,6 +66,12 @@ func logging() bool {
 	return debug || logWindow != 0
 }
 
+// syncLogKeys tells the hook thread whether to report pressed keys; call
+// it whenever logging() may have changed.
+func syncLogKeys() {
+	logKeys.Store(logging())
+}
+
 // logLine writes one line of log output to wherever logging() is directed.
 func logLine(s string) {
 	if debug {
@@ -86,7 +90,7 @@ func toggleLogWindow() {
 	if err := openLogWindow(); err != nil {
 		return
 	}
-	logLine("sayuw-ime: logging pressed keys; hotkey prefix is " + hotkeyPrefixName(prefix))
+	logLine("sayuw-ime: logging pressed keys. " + formatTrayTooltip(*activeBindings.Load(), uiTextEN))
 }
 
 func openLogWindow() error {
@@ -111,7 +115,7 @@ func openLogWindow() error {
 		logWindowClassRegistered = true
 	}
 
-	title, err := syscall.UTF16PtrFromString(logWindowTitle)
+	title, err := syscall.UTF16PtrFromString(ui.LogTitle)
 	if err != nil {
 		return err
 	}
@@ -129,6 +133,7 @@ func openLogWindow() error {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
 	logWindow = hwnd
+	syncLogKeys()
 	procShowWindow.Call(hwnd, swShow)
 	procSetForegroundWindow.Call(hwnd)
 	return nil
@@ -163,6 +168,7 @@ func logWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 
 	case wmDestroy:
 		logWindow, logEdit = 0, 0
+		syncLogKeys()
 		return 0
 	}
 

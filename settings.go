@@ -13,23 +13,41 @@ import (
 const (
 	settingsKeyPath = `Software\sayuw-ime`
 
-	regDWORD = 4
-
 	rrfRtRegSZ    = 0x00000002
 	rrfRtRegDWORD = 0x00000010
 )
 
 var procRegGetValueW = advapi32.NewProc("RegGetValueW")
 
+// settingsValueName holds all settings as one JSON document (see
+// marshalSettings), so saving is a single atomic registry write.
+const settingsValueName = "Settings"
+
 // loadSettings reads the saved settings, falling back to the default for
-// any value that's missing or unreadable — which is every value until the
-// settings window is first saved.
+// anything missing or unreadable — which is everything until the settings
+// window is first saved.
 func loadSettings() settings {
+	if v, ok := regGetString(settingsKeyPath, settingsValueName); ok {
+		if s, err := unmarshalSettings(v); err == nil {
+			return s
+		}
+		return defaultSettings()
+	}
+	return loadLegacySettings()
+}
+
+// loadLegacySettings reads the one-value-per-setting layout that versions
+// before the JSON document used, so upgrading keeps the user's hotkeys.
+func loadLegacySettings() settings {
 	s := defaultSettings()
+	b := s.Bindings
 	if v, ok := regGetString(settingsKeyPath, "Prefix"); ok {
 		if p, err := parseHotkeyPrefix(v); err == nil {
-			s.Prefix = p
+			b.Prefix = p
 		}
+	}
+	if b.validate() == nil {
+		s.Bindings = b
 	}
 	if v, ok := regGetDWORD(settingsKeyPath, "AutoOff"); ok {
 		s.AutoOff = v != 0
@@ -38,29 +56,21 @@ func loadSettings() settings {
 }
 
 func saveSettings(s settings) error {
-	if err := regSetString(settingsKeyPath, "Prefix", hotkeyPrefixName(s.Prefix)); err != nil {
-		return err
-	}
-	return regSetDWORD(settingsKeyPath, "AutoOff", boolToDWORD(s.AutoOff))
+	return regSetString(settingsKeyPath, settingsValueName, marshalSettings(s))
 }
 
-// applySettings makes s the running configuration. Everything that reads
-// these vars runs on the message-loop thread, as does every caller of
-// this, so no locking is needed.
+// applySettings makes s the running configuration. The bindings go through
+// an atomic pointer because the hook thread reads them; everything else is
+// read on the main thread, which is also where this runs.
 func applySettings(s settings) {
-	prefix = s.Prefix
+	b := s.Bindings
+	activeBindings.Store(&b)
 	autoOff = s.AutoOff
+	rules = s.Rules
 }
 
 func currentSettings() settings {
-	return settings{Prefix: prefix, AutoOff: autoOff}
-}
-
-func boolToDWORD(b bool) uint32 {
-	if b {
-		return 1
-	}
-	return 0
+	return settings{Bindings: *activeBindings.Load(), AutoOff: autoOff, Rules: rules}
 }
 
 func regSetString(subKey, name, value string) error {
@@ -69,10 +79,6 @@ func regSetString(subKey, name, value string) error {
 		return err
 	}
 	return regSetValue(subKey, name, regSZ, unsafe.Pointer(&data[0]), uint32(len(data)*2))
-}
-
-func regSetDWORD(subKey, name string, value uint32) error {
-	return regSetValue(subKey, name, regDWORD, unsafe.Pointer(&value), 4)
 }
 
 func regSetValue(subKey, name string, typ uint32, data unsafe.Pointer, size uint32) error {
@@ -112,8 +118,13 @@ func regSetValue(subKey, name string, typ uint32, data unsafe.Pointer, size uint
 }
 
 func regGetString(subKey, name string) (string, bool) {
-	buf := make([]uint16, 1024)
-	size := uint32(len(buf) * 2)
+	// Ask for the size first: the auto-off rule lists have no fixed limit.
+	var size uint32
+	if !regGetValue(subKey, name, rrfRtRegSZ, nil, &size) {
+		return "", false
+	}
+	buf := make([]uint16, size/2+1)
+	size = uint32(len(buf) * 2)
 	if !regGetValue(subKey, name, rrfRtRegSZ, unsafe.Pointer(&buf[0]), &size) {
 		return "", false
 	}

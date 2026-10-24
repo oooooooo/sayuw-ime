@@ -1,20 +1,24 @@
 //go:build windows
 
 // Focus-change watching: forces the IME off when focus enters a field
-// where Japanese input is almost never wanted (see shouldForceIMEOff), and
-// while logging (see logging) logs every focus change, since what Windows
-// reports for a given field can only be observed on a real desktop.
+// where Japanese input is almost never wanted (see shouldForceIMEOff),
+// warns about apps running as administrator, and while logging (see
+// logging) logs every focus change, since what Windows reports for a given
+// field can only be observed on a real desktop.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
 
 const (
-	eventObjectFocus = 0x8005
+	eventObjectFocus         = 0x8005
+	eventSystemDesktopSwitch = 0x0020
 
 	// winEventOutOfContext delivers events through this thread's message
 	// loop instead of injecting a DLL into every process; skipOwnProcess
@@ -23,6 +27,8 @@ const (
 	winEventSkipOwnProcess = 0x0002
 
 	processQueryLimitedInformation = 0x1000
+	tokenQuery                     = 0x0008
+	tokenElevation                 = 20 // TOKEN_INFORMATION_CLASS
 
 	coinitApartmentThreaded = 0x2
 
@@ -64,17 +70,34 @@ var (
 	procSysFreeString              = oleaut32.NewProc("SysFreeString")
 	procVariantClear               = oleaut32.NewProc("VariantClear")
 	procCoInitializeEx             = ole32.NewProc("CoInitializeEx")
+	procOpenProcessToken           = advapi32.NewProc("OpenProcessToken")
+	procGetTokenInformation        = advapi32.NewProc("GetTokenInformation")
+	procGetCurrentProcess          = kernel32.NewProc("GetCurrentProcess")
 
 	// lastFocusExe is the exe of the previous focus event, which
 	// shouldForceIMEOff needs to tell focus entering an app from focus
 	// moving within it.
 	lastFocusExe string
+
+	// lastFocusPID is the process of the previous foreground focus event,
+	// so the elevation check runs once per switch to another process (exe
+	// names can't tell a normal Notepad from an elevated one).
+	lastFocusPID uint32
+
+	// focusGen numbers focus events. MSAA calls pump messages, so a newer
+	// focus event can be handled in the middle of an older one; the older
+	// one then sees focusGen changed and drops its stale decision.
+	focusGen uint64
+
+	// selfElevated is whether sayuw-ime itself runs as administrator, in
+	// which case elevated apps are within reach; warnedElevated limits the
+	// warning about them to once per run.
+	selfElevated, warnedElevated bool
 )
 
 // initFocusWatch subscribes to focus changes in every process. The hook is
-// installed even when both the IME auto-off and logging are off so the
-// tray menu can turn logging on later; the callback returns immediately in
-// that case.
+// installed even when the IME auto-off and logging are both off, since
+// the settings window or the tray menu can turn them on later.
 func initFocusWatch() error {
 	// AccessibleObjectFromEvent hands back a COM object, which requires
 	// COM on this (the message-loop) thread.
@@ -83,8 +106,24 @@ func initFocusWatch() error {
 	// Without this, the first focus event after startup always looks like
 	// focus arriving from another app, even when it is within the app that
 	// was already in front (e.g. the terminal sayuw-ime was started from).
+	self, _, _ := procGetCurrentProcess.Call()
+	selfElevated = processElevated(self)
 	if fg, _, _ := procGetForegroundWindow.Call(); fg != 0 {
 		lastFocusExe = windowProcessName(fg)
+		lastFocusPID = windowPID(fg)
+		// Started while an elevated app is in front, the switch to it
+		// that would otherwise trigger the warning never comes.
+		warnIfElevated(fg, lastFocusExe)
+	}
+
+	if h, _, err := procSetWinEventHook.Call(
+		eventSystemDesktopSwitch, eventSystemDesktopSwitch,
+		0,
+		syscall.NewCallback(resetHookOnDesktopSwitch),
+		0, 0,
+		winEventOutOfContext,
+	); h == 0 {
+		return fmt.Errorf("SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH): %w", err)
 	}
 
 	h, _, err := procSetWinEventHook.Call(
@@ -101,21 +140,27 @@ func initFocusWatch() error {
 }
 
 func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTime uintptr) uintptr {
-	if hwnd == 0 || (!logging() && !autoOff) {
+	if hwnd == 0 {
 		return 0
 	}
+	focusGen++
+	gen := focusGen
 	exe := windowProcessName(hwnd)
+	class := windowClassName(hwnd)
 
-	// Querying MSAA makes Chrome build its whole accessibility tree, which
-	// costs it CPU and memory, so outside of logging it is done only for
-	// the apps whose rule actually needs the role and name.
+	// Querying MSAA makes Chromium build its accessibility tree, which
+	// costs it CPU and memory, so outside of logging it is done only where
+	// an address-bar rule actually needs the role and name.
 	var role uint32
 	var name string
-	if logging() || focusNeedsAccessible(exe) {
+	if logging() || (autoOff && rules.focusNeedsAccessible(exe, class)) {
 		role, name = accessibleRoleAndName(hwnd, idObject, idChild)
 	}
 	if logging() {
-		logLine(formatFocusLog(exe, windowClassName(hwnd), roleText(role), name))
+		logLine(formatFocusLog(exe, class, roleText(role), name))
+	}
+	if gen != focusGen {
+		return 0 // a newer focus event was handled during the MSAA calls
 	}
 
 	// An IME's candidate window lives in the process it serves and reports
@@ -128,19 +173,70 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 	}
 
 	prevExe := lastFocusExe
-	// An exe name can't be read from an elevated process; keeping the
-	// previous one is closer to the truth than treating that as a new app.
+	// An exe name can't be read from some processes; keeping the previous
+	// one is closer to the truth than treating that as a new app.
 	if exe != "" {
 		lastFocusExe = exe
 	}
+	if pid := windowPID(hwnd); pid != lastFocusPID {
+		lastFocusPID = pid
+		warnIfElevated(hwnd, exe)
+	}
 
-	if autoOff && shouldForceIMEOff(prevExe, exe, role, name) {
-		setIMEOpenStatus(false)
+	if autoOff && rules.shouldForceIMEOff(prevExe, exe, class, role, name) {
+		r := setIMEOpenStatus(false)
 		if logging() {
-			logLine(formatIMEActionLog(imeActionOff) + " (auto)")
+			logLine(formatIMEActionLog(imeActionOff, r) + " (auto)")
 		}
 	}
 	return 0
+}
+
+// warnIfElevated tells the user, once per run, that the app they just
+// switched to is out of reach. Windows doesn't deliver keystrokes typed
+// into an administrator's window to a non-administrator's keyboard hook,
+// so without this the hotkeys there would just silently do nothing.
+func warnIfElevated(hwnd uintptr, exe string) {
+	if selfElevated || warnedElevated || !windowElevated(hwnd) {
+		return
+	}
+	warnedElevated = true
+	if exe == "" {
+		exe = ui.ElevatedSomeApp
+	}
+	showTrayBalloon(ui.ElevatedTitle, fmt.Sprintf(ui.ElevatedFormat, exe))
+}
+
+func windowPID(hwnd uintptr) uint32 {
+	var pid uint32
+	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	return pid
+}
+
+func windowElevated(hwnd uintptr) bool {
+	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(windowPID(hwnd)))
+	if h == 0 {
+		return false
+	}
+	defer procCloseHandle.Call(h)
+	return processElevated(h)
+}
+
+// processElevated reports whether a process runs elevated. Being denied
+// its token counts as elevated: a standard process can open the token of
+// any other standard process of the same user, so a denial means the
+// target runs at a higher integrity level.
+func processElevated(process uintptr) bool {
+	var token uintptr
+	if ret, _, err := procOpenProcessToken.Call(process, tokenQuery, uintptr(unsafe.Pointer(&token))); ret == 0 {
+		return errors.Is(err, syscall.Errno(errorAccessDenied))
+	}
+	defer procCloseHandle.Call(token)
+	var elevation, size uint32
+	if ret, _, _ := procGetTokenInformation.Call(token, tokenElevation, uintptr(unsafe.Pointer(&elevation)), 4, uintptr(unsafe.Pointer(&size))); ret == 0 {
+		return false
+	}
+	return elevation != 0
 }
 
 func windowClassName(hwnd uintptr) string {
@@ -182,22 +278,39 @@ func accessibleRoleAndName(hwnd, idObject, idChild uintptr) (role uint32, name s
 	defer comCall(acc, iaccRelease)
 
 	// VARIANT is larger than 8 bytes, so the x64 ABI passes the by-value
-	// varChild argument as a pointer to a copy.
+	// varChild argument as a pointer to a caller-owned copy, which must be
+	// 16-byte aligned (Go only guarantees 8). Each call gets its own copy
+	// because the callee may modify it.
+	roleChild, keepRole := alignedVariant(child)
 	var roleVar variant
-	if hr := comCall(acc, iaccGetRole, uintptr(unsafe.Pointer(&child)), uintptr(unsafe.Pointer(&roleVar))); hr == 0 {
+	if hr := comCall(acc, iaccGetRole, uintptr(roleChild), uintptr(unsafe.Pointer(&roleVar))); hr == 0 {
 		if roleVar.Vt == vtI4 {
 			role = uint32(roleVar.Val)
 		}
 		procVariantClear.Call(uintptr(unsafe.Pointer(&roleVar)))
 	}
 
+	nameChild, keepName := alignedVariant(child)
 	var bstr uintptr
-	if hr := comCall(acc, iaccGetName, uintptr(unsafe.Pointer(&child)), uintptr(unsafe.Pointer(&bstr))); hr == 0 && bstr != 0 {
+	if hr := comCall(acc, iaccGetName, uintptr(nameChild), uintptr(unsafe.Pointer(&bstr))); hr == 0 && bstr != 0 {
 		n, _, _ := procSysStringLen.Call(bstr)
 		name = syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(bstr)), n))
 		procSysFreeString.Call(bstr)
 	}
+	runtime.KeepAlive(keepRole)
+	runtime.KeepAlive(keepName)
 	return role, name
+}
+
+// alignedVariant copies v to a 16-byte-aligned address inside a new heap
+// buffer (which doesn't move), returning the address and the buffer the
+// caller must keep alive while the address is in use.
+func alignedVariant(v variant) (unsafe.Pointer, []byte) {
+	buf := make([]byte, unsafe.Sizeof(v)+15)
+	p := unsafe.Pointer(&buf[0])
+	p = unsafe.Add(p, (16-uintptr(p)%16)%16)
+	*(*variant)(p) = v
+	return p, buf
 }
 
 func roleText(role uint32) string {

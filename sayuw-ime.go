@@ -1,18 +1,33 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 const (
-	vkControl = 0x11
-	vkShift   = 0x10
-	vkMenu    = 0x12 // Alt
-	vkLWin    = 0x5B
-	vkRWin    = 0x5C
+	vkControl  = 0x11
+	vkShift    = 0x10
+	vkMenu     = 0x12 // Alt
+	vkLWin     = 0x5B
+	vkRWin     = 0x5C
+	vkLShift   = 0xA0
+	vkRShift   = 0xA1
+	vkLControl = 0xA2
+	vkRControl = 0xA3
+	vkLMenu    = 0xA4
+	vkRMenu    = 0xA5
+
+	// vkMask is an unassigned virtual-key code. Pressing it between an
+	// anchor key's down and up makes Windows see a key combination rather
+	// than a lone tap, so a tapped Win doesn't open the Start menu and a
+	// tapped Alt doesn't activate the menu bar (AutoHotkey's "menu mask
+	// key" uses the same code for the same reason).
+	vkMask = 0xE8
 )
 
 // buildKeyLParam packs a legacy WM_KEYDOWN-style lParam from a scan code,
@@ -29,25 +44,25 @@ func buildKeyLParam(scanCode uint32, extended bool) uintptr {
 // formatKeyWithMods renders a key name with any held modifiers prefixed in
 // Ctrl+Alt+Shift+Win order, skipping a modifier that matches the key itself
 // so pressing bare Ctrl doesn't print as "Ctrl+Ctrl".
-func formatKeyWithMods(name string, ctrl, alt, shift, win bool) string {
+func formatKeyWithMods(name string, m modState) string {
 	var parts []string
-	if ctrl && name != "Ctrl" {
+	if m.Ctrl && name != "Ctrl" {
 		parts = append(parts, "Ctrl")
 	}
-	if alt && name != "Alt" {
+	if m.Alt && name != "Alt" {
 		parts = append(parts, "Alt")
 	}
-	if shift && name != "Shift" {
+	if m.Shift && name != "Shift" {
 		parts = append(parts, "Shift")
 	}
-	if win && name != "Win" {
+	if m.Win && name != "Win" {
 		parts = append(parts, "Win")
 	}
 	parts = append(parts, name)
 	return strings.Join(parts, "+")
 }
 
-// imeAction is the IME toggle action a keydown event should trigger, if any.
+// imeAction is the IME action a hotkey triggers, if any.
 type imeAction int
 
 const (
@@ -56,114 +71,300 @@ const (
 	imeActionOn
 )
 
-// hotkeyPrefix is the modifier key that must be held alongside Left/Right
-// Win to trigger the IME hotkey, configurable via -prefix.
+// hotkeyPrefix is the modifier that must be held while tapping the OFF/ON
+// key. prefixNone makes a lone tap of the key itself the hotkey, which is
+// what keyboards without a Right Win key need (e.g. Left Alt / Right Alt).
 type hotkeyPrefix int
 
 const (
 	prefixShift hotkeyPrefix = iota
 	prefixCtrl
 	prefixAlt
+	prefixNone
 )
 
-// parseHotkeyPrefix parses the -prefix flag value ("shift", "ctrl", "alt",
-// case-insensitive). It's the only supported vocabulary because those are
-// the three modifier keys distinct from Win itself, which is already the
-// hotkey's anchor key (Left = off, Right = on).
+var hotkeyPrefixes = []struct {
+	prefix    hotkeyPrefix
+	name, key string
+}{
+	{prefixCtrl, "ctrl", "Ctrl"},
+	{prefixShift, "shift", "Shift"},
+	{prefixAlt, "alt", "Alt"},
+	{prefixNone, "none", "None"},
+}
+
+// parseHotkeyPrefix parses a -prefix flag or saved setting value
+// (case-insensitive).
 func parseHotkeyPrefix(s string) (hotkeyPrefix, error) {
-	switch strings.ToLower(s) {
-	case "shift":
-		return prefixShift, nil
-	case "ctrl":
-		return prefixCtrl, nil
-	case "alt":
-		return prefixAlt, nil
-	default:
-		return 0, fmt.Errorf("invalid -prefix %q: must be one of shift, ctrl, alt", s)
+	for _, p := range hotkeyPrefixes {
+		if strings.EqualFold(s, p.name) {
+			return p.prefix, nil
+		}
 	}
+	return 0, fmt.Errorf("invalid -prefix %q: must be one of ctrl, shift, alt, none", s)
 }
 
-// imeHotkeyAction decides whether a keydown event completes the
-// prefix+LeftWin (IME off) or prefix+RightWin (IME on) chord. It only
-// fires on the leading edge of the Win key going down (alreadyDown must be
-// false — the caller latches physical key state so OS auto-repeat on a
-// held Win key doesn't refire the action) while exactly the configured
-// prefix modifier is held, so combos like Ctrl+Shift+Win don't misfire it
-// regardless of which modifier is configured as the prefix.
-func imeHotkeyAction(vkCode uint32, alreadyDown bool, prefix hotkeyPrefix, shiftDown, ctrlDown, altDown bool) imeAction {
-	if alreadyDown {
-		return imeActionNone
-	}
-
-	var prefixDown, other1Down, other2Down bool
-	switch prefix {
-	case prefixShift:
-		prefixDown, other1Down, other2Down = shiftDown, ctrlDown, altDown
-	case prefixCtrl:
-		prefixDown, other1Down, other2Down = ctrlDown, shiftDown, altDown
-	case prefixAlt:
-		prefixDown, other1Down, other2Down = altDown, shiftDown, ctrlDown
-	}
-	if !prefixDown || other1Down || other2Down {
-		return imeActionNone
-	}
-
-	switch vkCode {
-	case vkLWin:
-		return imeActionOff
-	case vkRWin:
-		return imeActionOn
-	default:
-		return imeActionNone
-	}
-}
-
-// hotkeyPrefixName renders a hotkeyPrefix back to its canonical -prefix
-// flag spelling, e.g. for logging which modifier is active.
+// hotkeyPrefixName renders a hotkeyPrefix as its -prefix flag spelling,
+// which is also how it's saved.
 func hotkeyPrefixName(p hotkeyPrefix) string {
-	switch p {
-	case prefixCtrl:
-		return "ctrl"
-	case prefixAlt:
-		return "alt"
-	default:
-		return "shift"
+	for _, e := range hotkeyPrefixes {
+		if e.prefix == p {
+			return e.name
+		}
 	}
+	return ""
 }
 
 // hotkeyPrefixKeyName renders a hotkeyPrefix the way key names are spelled
-// in user-facing text (see formatKeyWithMods), as opposed to the lowercase
-// flag spelling hotkeyPrefixName returns.
+// in user-facing text, as opposed to the lowercase hotkeyPrefixName.
 func hotkeyPrefixKeyName(p hotkeyPrefix) string {
-	switch p {
-	case prefixCtrl:
-		return "Ctrl"
-	case prefixAlt:
-		return "Alt"
-	default:
-		return "Shift"
+	for _, e := range hotkeyPrefixes {
+		if e.prefix == p {
+			return e.key
+		}
 	}
+	return ""
+}
+
+// hotkeyKeys are the keys the OFF/ON hotkeys can be bound to. Each is a
+// key that does nothing when tapped alone, or whose lone-tap effect (Start
+// menu, menu bar) the mask key suppresses; keys like Apps were left out
+// because their effect fires from the key-up itself.
+var hotkeyKeys = []struct {
+	VK   uint32
+	Name string
+}{
+	{vkLWin, "lwin"},
+	{vkRWin, "rwin"},
+	{vkLMenu, "lalt"},
+	{vkRMenu, "ralt"},
+	{vkRControl, "rctrl"},
+}
+
+func parseHotkeyKey(s string) (uint32, error) {
+	for _, k := range hotkeyKeys {
+		if strings.EqualFold(s, k.Name) {
+			return k.VK, nil
+		}
+	}
+	return 0, fmt.Errorf("invalid key %q: must be one of lwin, rwin, lalt, ralt, rctrl", s)
+}
+
+func hotkeyKeyName(vk uint32) string {
+	for _, k := range hotkeyKeys {
+		if k.VK == vk {
+			return k.Name
+		}
+	}
+	return ""
+}
+
+// bindings are the hotkeys: tap OffKey (or OnKey) while holding exactly
+// Prefix.
+type bindings struct {
+	Prefix        hotkeyPrefix
+	OffKey, OnKey uint32
+}
+
+func defaultBindings() bindings {
+	return bindings{Prefix: prefixCtrl, OffKey: vkLWin, OnKey: vkRWin}
+}
+
+// validate rejects bindings the hotkey machine can't tell apart: the same
+// key for both actions, or a prefix that is the key's own modifier (with
+// prefix Alt, tapping Right Alt can't also require Alt to be held).
+func (b bindings) validate() error {
+	if b.OffKey == b.OnKey {
+		return errSameKey
+	}
+	for _, vk := range []uint32{b.OffKey, b.OnKey} {
+		if b.Prefix != prefixNone && modifierFamily(vk) == b.Prefix {
+			return &prefixConflictError{VK: vk, Prefix: b.Prefix}
+		}
+	}
+	return nil
+}
+
+// modifierFamily is the prefix a key is itself an instance of, or
+// prefixNone for keys that aren't Ctrl/Shift/Alt.
+func modifierFamily(vk uint32) hotkeyPrefix {
+	switch vk {
+	case vkLControl, vkRControl, vkControl:
+		return prefixCtrl
+	case vkLShift, vkRShift, vkShift:
+		return prefixShift
+	case vkLMenu, vkRMenu, vkMenu:
+		return prefixAlt
+	}
+	return prefixNone
+}
+
+// modState is which modifiers were held before the key event being
+// handled (so a modifier's own keydown doesn't count itself).
+type modState struct {
+	Ctrl, Shift, Alt, Win bool
+}
+
+// matches reports whether exactly p (and nothing else) is held. Requiring
+// the other modifiers to be up keeps e.g. Ctrl+Shift+Win from firing a
+// Ctrl+Win hotkey.
+func (m modState) matches(p hotkeyPrefix) bool {
+	want := modState{
+		Ctrl:  p == prefixCtrl,
+		Shift: p == prefixShift,
+		Alt:   p == prefixAlt,
+	}
+	return m == want
+}
+
+// hotkeyMachine recognizes hotkeys as taps: the action fires when the key
+// is released without any other key or mouse button being pressed since
+// it went down. Deciding on release, rather than on keydown, is what lets
+// combinations that merely start the same way (Ctrl+Win+Right to switch
+// virtual desktops, Shift+Win+S for a screenshot) reach Windows intact.
+// Keydowns are never swallowed; only a recognized tap's release may be
+// replaced (see keyVerdict.Mask).
+type hotkeyMachine struct {
+	pending       uint32 // anchor key that is down and still a tap, or 0
+	pendingAction imeAction
+	// down holds the anchor keys seen going down and not yet up. A keydown
+	// of a key already in it is auto-repeat. That is decided from events
+	// rather than timing, since repeat delays are user-adjustable (up to
+	// 20s with FilterKeys); a key-up lost to another desktop is handled by
+	// reset instead.
+	down map[uint32]bool
+}
+
+// keyVerdict tells the hook what to do with a key-up.
+type keyVerdict struct {
+	Action imeAction
+	// Mask: swallow this key-up and instead inject vkMask down/up followed
+	// by the key-up, so Windows sees a combination instead of a lone tap.
+	Mask bool
+}
+
+// needsMask reports whether a lone tap of vk has an effect of its own that
+// a recognized hotkey must suppress: Win opens the Start menu and Alt
+// activates the menu bar. Other keys' releases pass through untouched,
+// which keeps them visible as physical events to other hooks.
+func needsMask(vk uint32) bool {
+	switch vk {
+	case vkLWin, vkRWin, vkLMenu, vkRMenu:
+		return true
+	}
+	return false
+}
+
+func (m *hotkeyMachine) keyDown(vk uint32, mods modState, b bindings) {
+	if m.down[vk] {
+		return // auto-repeat: neither a new press nor "another key"
+	}
+
+	m.pending = 0
+	var action imeAction
+	switch vk {
+	case b.OffKey:
+		action = imeActionOff
+	case b.OnKey:
+		action = imeActionOn
+	}
+	if action == imeActionNone {
+		return
+	}
+	if m.down == nil {
+		m.down = map[uint32]bool{}
+	}
+	m.down[vk] = true
+	if mods.matches(b.Prefix) {
+		m.pending, m.pendingAction = vk, action
+	}
+}
+
+func (m *hotkeyMachine) keyUp(vk uint32) keyVerdict {
+	delete(m.down, vk)
+	if vk != m.pending || m.pending == 0 {
+		return keyVerdict{}
+	}
+	m.pending = 0
+	return keyVerdict{Action: m.pendingAction, Mask: needsMask(vk)}
+}
+
+// reset forgets every key: after a switch to another desktop (a UAC
+// prompt, the lock screen) the hook never sees the key-ups that happened
+// there, and a key wrongly remembered as down would turn its next real
+// press into "auto-repeat".
+func (m *hotkeyMachine) reset() {
+	m.pending = 0
+	clear(m.down)
+}
+
+// mouseDown cancels a pending tap: Alt+click or Win+drag isn't a tap.
+func (m *hotkeyMachine) mouseDown() {
+	m.pending = 0
+}
+
+// formatHotkey renders one binding for user-facing text, e.g.
+// "Ctrl+Left Win" or just "Left Alt".
+func formatHotkey(p hotkeyPrefix, vk uint32, t uiText) string {
+	if p == prefixNone {
+		return t.KeyLabels[vk]
+	}
+	return hotkeyPrefixKeyName(p) + "+" + t.KeyLabels[vk]
 }
 
 // formatTrayTooltip renders the notification-area tooltip. It spells out
-// the whole hotkey because a background process has no other way to tell
-// the user which prefix it was started with.
-func formatTrayTooltip(p hotkeyPrefix) string {
-	key := hotkeyPrefixKeyName(p)
-	return fmt.Sprintf("sayuw-ime: %s+LeftWin = IME OFF, %s+RightWin = IME ON", key, key)
+// both hotkeys because a background process has no other way to tell the
+// user how it's configured.
+func formatTrayTooltip(b bindings, t uiText) string {
+	return fmt.Sprintf(t.TooltipFormat, formatHotkey(b.Prefix, b.OffKey, t), formatHotkey(b.Prefix, b.OnKey, t))
 }
 
-// formatIMEActionLog renders the console line for an IME hotkey firing, or
-// "" for imeActionNone (nothing to print).
-func formatIMEActionLog(a imeAction) string {
+// imeResult is what became of a request to open or close the IME.
+type imeResult int
+
+const (
+	imeApplied     imeResult = iota // the IME reports the requested state
+	imeUnverified                   // sent, but the IME didn't report its state back
+	imeNotApplied                   // sent, but the IME reports the other state
+	imeNoWindow                     // nothing has focus
+	imeNoIMEWindow                  // the focused window has no IME to control
+	imeDenied                       // blocked, e.g. the window belongs to an elevated app
+	imeTimedOut                     // the window's app didn't respond in time
+	imeFocusMoved                   // focus left the window the hotkey was tapped in first
+)
+
+// formatIMEActionLog renders the log line for an IME request, or "" for
+// imeActionNone (nothing to print). The outcome is spelled out because a
+// request that silently did nothing looks the same as a working one.
+func formatIMEActionLog(a imeAction, r imeResult) string {
+	var state string
 	switch a {
 	case imeActionOff:
-		return "[sayuw-ime] IME OFF"
+		state = "IME OFF"
 	case imeActionOn:
-		return "[sayuw-ime] IME ON"
+		state = "IME ON"
 	default:
 		return ""
 	}
+	switch r {
+	case imeApplied:
+		return "[sayuw-ime] " + state
+	case imeUnverified:
+		return "[sayuw-ime] " + state + " (sent; state not reported)"
+	case imeNotApplied:
+		return "[sayuw-ime] " + state + " failed: the IME ignored it"
+	case imeNoWindow:
+		return "[sayuw-ime] " + state + " failed: no window has focus"
+	case imeNoIMEWindow:
+		return "[sayuw-ime] " + state + " failed: the focused window has no IME"
+	case imeDenied:
+		return "[sayuw-ime] " + state + " failed: access denied (is the app running as administrator?)"
+	case imeTimedOut:
+		return "[sayuw-ime] " + state + " failed: the app didn't respond"
+	case imeFocusMoved:
+		return "[sayuw-ime] " + state + " skipped: focus moved to another window first"
+	}
+	return ""
 }
 
 // formatFocusLog renders the console line for a focus change. Every field
@@ -179,57 +380,140 @@ func formatFocusLog(exe, class, role, name string) string {
 // localized.
 const roleSystemText = 42
 
-// chromeAddressBarNames are the accessible names Chrome gives its address
-// bar. The name follows Chrome's UI language, so a language missing here
-// silently disables the Chrome rule in shouldForceIMEOff.
-var chromeAddressBarNames = []string{
-	"アドレス検索バー",
-	"Address and search bar",
+// chromiumPageClass is the window class Chromium-based browsers render web
+// page content into. Address-bar rules never match it, so a page can't get
+// the IME turned off by giving a text box the address bar's accessible
+// name, and focus moving around in a page isn't queried at all.
+const chromiumPageClass = "Chrome_RenderWidgetHostHWND"
+
+// addressBarRule matches a browser's address bar: an editable text field
+// in Exe whose accessible name is Name. The name follows the browser's UI
+// language, so each language needs its own rule.
+type addressBarRule struct {
+	Exe  string `json:"exe"`
+	Name string `json:"name"`
 }
 
-// focusNeedsAccessible reports whether shouldForceIMEOff needs the focused
-// element's MSAA role and name for this exe, which the caller should
-// otherwise avoid fetching (see focusEventProc).
-func focusNeedsAccessible(exe string) bool {
-	return strings.EqualFold(exe, "chrome.exe")
+// autoOffRules decide which focus changes turn the IME off.
+type autoOffRules struct {
+	// Terminals are exes (shells, where Japanese is almost never typed)
+	// whose windows turn the IME off when focus arrives from another exe.
+	Terminals   []string
+	AddressBars []addressBarRule
 }
 
-// shouldForceIMEOff decides whether focus entering an element should turn
-// the IME off: Windows Terminal (shells, where Japanese is almost never
-// typed) and Chrome's address bar. Chrome is narrowed to the address bar
-// because its window class is the same for every field of its own UI,
-// including the find bar, where Japanese does get typed.
-//
-// Windows Terminal only counts when focus arrives from another exe
-// (prevExe): it reports focus events of its own while Japanese is being
-// typed in it, and turning the IME off on those made the text being
-// composed vanish.
-func shouldForceIMEOff(prevExe, exe string, role uint32, name string) bool {
-	switch {
-	case strings.EqualFold(exe, "WindowsTerminal.exe"):
-		return !strings.EqualFold(prevExe, exe)
-	case strings.EqualFold(exe, "chrome.exe"):
-		return role == roleSystemText && slices.Contains(chromeAddressBarNames, name)
-	default:
-		return false
+func defaultAutoOffRules() autoOffRules {
+	return autoOffRules{
+		Terminals: []string{
+			"WindowsTerminal.exe",
+			"conhost.exe",
+			"OpenConsole.exe",
+			"mintty.exe",
+			"wezterm-gui.exe",
+			"alacritty.exe",
+			"putty.exe",
+		},
+		AddressBars: []addressBarRule{
+			{"chrome.exe", "アドレス検索バー"},
+			{"chrome.exe", "Address and search bar"},
+		},
 	}
 }
 
+func (r autoOffRules) isTerminal(exe string) bool {
+	return slices.ContainsFunc(r.Terminals, func(t string) bool { return strings.EqualFold(t, exe) })
+}
+
+// focusNeedsAccessible reports whether shouldForceIMEOff needs the focused
+// element's MSAA role and name, which the caller should otherwise avoid
+// fetching: querying makes Chromium build its accessibility tree.
+func (r autoOffRules) focusNeedsAccessible(exe, class string) bool {
+	if class == chromiumPageClass {
+		return false
+	}
+	return slices.ContainsFunc(r.AddressBars, func(a addressBarRule) bool { return strings.EqualFold(a.Exe, exe) })
+}
+
+// shouldForceIMEOff decides whether focus entering an element should turn
+// the IME off.
+//
+// Terminals only count when focus arrives from another exe (prevExe): a
+// terminal reports focus events of its own while Japanese is being typed
+// in it, and turning the IME off on those made the text being composed
+// vanish. Address bars count on every matching event, because Chrome
+// reports focus entering its address bar but nothing when focus leaves it
+// for the page.
+func (r autoOffRules) shouldForceIMEOff(prevExe, exe, class string, role uint32, name string) bool {
+	if r.isTerminal(exe) {
+		return !strings.EqualFold(prevExe, exe)
+	}
+	if role != roleSystemText || class == chromiumPageClass {
+		return false
+	}
+	return slices.ContainsFunc(r.AddressBars, func(a addressBarRule) bool {
+		return strings.EqualFold(a.Exe, exe) && a.Name == name
+	})
+}
+
+// parseTerminals parses one exe name per line, ignoring blank lines.
+func parseTerminals(text string) []string {
+	return splitLines(text)
+}
+
+func formatTerminals(ts []string) string {
+	return strings.Join(ts, "\r\n")
+}
+
+// parseAddressBars parses one "exe: accessible name" rule per line,
+// ignoring blank lines. The name is everything after the first ": ", so
+// it may itself contain colons.
+func parseAddressBars(text string) ([]addressBarRule, error) {
+	var out []addressBarRule
+	for _, line := range splitLines(text) {
+		exe, name, ok := strings.Cut(line, ":")
+		exe, name = strings.TrimSpace(exe), strings.TrimSpace(name)
+		if !ok || exe == "" || name == "" {
+			return nil, &addressBarRuleError{Line: line}
+		}
+		out = append(out, addressBarRule{Exe: exe, Name: name})
+	}
+	return out, nil
+}
+
+func formatAddressBars(rs []addressBarRule) string {
+	lines := make([]string, len(rs))
+	for i, r := range rs {
+		lines[i] = r.Exe + ": " + r.Name
+	}
+	return strings.Join(lines, "\r\n")
+}
+
+func splitLines(text string) []string {
+	var out []string
+	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 // settings are the user-adjustable options the settings window edits and
-// the registry stores. Command-line flags of the same names override them
-// for one run only (see applyFlag).
+// the registry stores. Command-line flags override some of them for one
+// run only (see applyFlag).
 type settings struct {
-	Prefix  hotkeyPrefix
-	AutoOff bool
+	Bindings bindings
+	AutoOff  bool
+	Rules    autoOffRules
 }
 
 func defaultSettings() settings {
-	return settings{Prefix: prefixCtrl, AutoOff: true}
+	return settings{Bindings: defaultBindings(), AutoOff: true, Rules: defaultAutoOffRules()}
 }
 
 // applyFlag overrides the setting a command-line flag names. Flags that
 // aren't settings (e.g. -debug) are ignored, so the caller can feed it
-// every flag the user passed.
+// every flag the user passed; the caller validates the result as a whole.
 func (s *settings) applyFlag(name, value string) error {
 	switch name {
 	case "prefix":
@@ -237,7 +521,17 @@ func (s *settings) applyFlag(name, value string) error {
 		if err != nil {
 			return err
 		}
-		s.Prefix = p
+		s.Bindings.Prefix = p
+	case "off-key", "on-key":
+		vk, err := parseHotkeyKey(value)
+		if err != nil {
+			return fmt.Errorf("-%s: %w", name, err)
+		}
+		if name == "off-key" {
+			s.Bindings.OffKey = vk
+		} else {
+			s.Bindings.OnKey = vk
+		}
 	case "auto-off":
 		b, err := strconv.ParseBool(value)
 		if err != nil {
@@ -246,4 +540,81 @@ func (s *settings) applyFlag(name, value string) error {
 		s.AutoOff = b
 	}
 	return nil
+}
+
+// savedSettings is how settings are stored: one JSON document in one
+// registry value, so a save replaces them all at once and can't leave new
+// values mixed with old ones.
+type savedSettings struct {
+	Version     int              `json:"version"`
+	Prefix      string           `json:"prefix"`
+	OffKey      string           `json:"offKey"`
+	OnKey       string           `json:"onKey"`
+	AutoOff     bool             `json:"autoOff"`
+	Terminals   []string         `json:"terminals"`
+	AddressBars []addressBarRule `json:"addressBars"`
+}
+
+func marshalSettings(s settings) string {
+	b, _ := json.Marshal(savedSettings{
+		Version:     1,
+		Prefix:      hotkeyPrefixName(s.Bindings.Prefix),
+		OffKey:      hotkeyKeyName(s.Bindings.OffKey),
+		OnKey:       hotkeyKeyName(s.Bindings.OnKey),
+		AutoOff:     s.AutoOff,
+		Terminals:   s.Rules.Terminals,
+		AddressBars: s.Rules.AddressBars,
+	})
+	return string(b)
+}
+
+// unmarshalSettings decodes what marshalSettings wrote. Anything missing or
+// invalid falls back to its default, field by field — except the hotkeys,
+// which fall back as a whole when only their combination is invalid,
+// since a hotkey that can never fire is worse than the default one.
+func unmarshalSettings(text string) (settings, error) {
+	s := defaultSettings()
+	var v savedSettings
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		return s, err
+	}
+	b := s.Bindings
+	if p, err := parseHotkeyPrefix(v.Prefix); err == nil {
+		b.Prefix = p
+	}
+	if vk, err := parseHotkeyKey(v.OffKey); err == nil {
+		b.OffKey = vk
+	}
+	if vk, err := parseHotkeyKey(v.OnKey); err == nil {
+		b.OnKey = vk
+	}
+	if b.validate() == nil {
+		s.Bindings = b
+	}
+	s.AutoOff = v.AutoOff
+	// A saved empty list stays empty (the user cleared it); a missing one
+	// (null) gets the defaults.
+	if v.Terminals != nil {
+		s.Rules.Terminals = v.Terminals
+	}
+	if v.AddressBars != nil {
+		s.Rules.AddressBars = v.AddressBars
+	}
+	return s, nil
+}
+
+// maxRunCommandLen is the documented limit on a Run registry value's
+// command line; Windows silently skips longer ones at login.
+const maxRunCommandLen = 260
+
+// runCommand renders the Run registry value for exePath, or an error if
+// Windows would ignore it.
+func runCommand(exePath string) (string, error) {
+	cmd := `"` + exePath + `"`
+	// The limit is in Windows (UTF-16) characters, not UTF-8 bytes, which
+	// would wrongly reject e.g. a Japanese user name.
+	if n := len(utf16.Encode([]rune(cmd))); n > maxRunCommandLen {
+		return "", &runCommandTooLongError{Len: n, Path: exePath}
+	}
+	return cmd, nil
 }
