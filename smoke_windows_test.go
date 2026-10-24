@@ -1,0 +1,292 @@
+//go:build windows
+
+// Smoke tests that need a real Windows desktop: `task smoke` builds this
+// package's tests for Windows and runs them from WSL. They only read the
+// user's registry, open the settings and log windows off-screen (see
+// offscreenWindows), install the hooks for a moment, and save screenshots
+// to $SMOKE_OUT.
+//
+// Every test locks its goroutine to one OS thread first: windows belong to
+// the thread that created them, and a goroutine that migrates to another
+// thread would deadlock sending messages to its own windows.
+package main
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+const (
+	gwChild       = 5
+	gwHwndNext    = 2
+	smCXMenuCheck = 71
+	pmRemove      = 1
+	grGDIObjects  = 0
+	grUserObjects = 1
+)
+
+var (
+	procGetWindow              = user32.NewProc("GetWindow")
+	procGetClientRect          = user32.NewProc("GetClientRect")
+	procGetWindowRect          = user32.NewProc("GetWindowRect")
+	procPeekMessageW           = user32.NewProc("PeekMessageW")
+	procPrintWindow            = user32.NewProc("PrintWindow")
+	procGetWindowLongPtrW      = user32.NewProc("GetWindowLongPtrW")
+	procGetTextExtentPoint32W  = gdi32.NewProc("GetTextExtentPoint32W")
+	procSelectObject           = gdi32.NewProc("SelectObject")
+	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
+	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	procGetDIBits              = gdi32.NewProc("GetDIBits")
+	procDeleteObject           = gdi32.NewProc("DeleteObject")
+	procDeleteDC               = gdi32.NewProc("DeleteDC")
+	procGetGuiResources        = user32.NewProc("GetGuiResources")
+)
+
+func TestSmokeSettingsLoad(t *testing.T) {
+	s := loadSettings()
+	if err := s.Bindings.validate(); err != nil {
+		t.Errorf("loaded bindings are invalid: %v", err)
+	}
+	t.Logf("settings: %s", marshalSettings(s))
+	t.Logf("login startup registered: %v", isStartupRegistered())
+}
+
+// TestSmokeSettingsWindow opens the settings window in each language,
+// checks that every label fits its control, and saves a screenshot.
+func TestSmokeSettingsWindow(t *testing.T) {
+	smokeSetup(t)
+	// Not subtests: t.Run starts a new goroutine, which smokeSetup's
+	// thread lock wouldn't cover.
+	for _, lang := range []struct {
+		name string
+		text uiText
+	}{{"ja", uiTextJA}, {"en", uiTextEN}} {
+		ui = lang.text
+		if err := createSettingsWindow(); err != nil {
+			t.Fatal(err)
+		}
+		pumpPending()
+		for _, id := range []int{idPrefixCtrl, idPrefixNone, idOffKey, idOnKey, idAutoOff, idTerminals, idAddressBars, idStartup, idOK, idCancel} {
+			if dlgItem(settingsWindow, id) == 0 {
+				t.Errorf("%s: control %d is missing", lang.name, id)
+			}
+		}
+		checkLabelsFit(t, lang.name, settingsWindow)
+		saveScreenshot(t, settingsWindow, "settings-"+lang.name+".png")
+		procDestroyWindow.Call(settingsWindow)
+		pumpPending()
+	}
+}
+
+// TestSmokeNoGUILeaks opens and closes the settings and log windows many
+// times; the process's GDI/USER object counts must not keep growing.
+func TestSmokeNoGUILeaks(t *testing.T) {
+	smokeSetup(t)
+	cycle := func() {
+		if err := createSettingsWindow(); err != nil {
+			t.Fatal(err)
+		}
+		procDestroyWindow.Call(settingsWindow)
+		if err := openLogWindow(); err != nil {
+			t.Fatal(err)
+		}
+		procDestroyWindow.Call(logWindow)
+		pumpPending()
+	}
+	cycle() // first use allocates the cached font, classes, etc.
+	gdi0, user0 := guiResources()
+	for range 30 {
+		cycle()
+	}
+	gdi, user := guiResources()
+	t.Logf("GDI objects %d -> %d, USER objects %d -> %d over 30 open/close cycles", gdi0, gdi, user0, user)
+	if gdi > gdi0+5 || user > user0+5 {
+		t.Errorf("GUI objects grew: GDI %d -> %d, USER %d -> %d", gdi0, gdi, user0, user)
+	}
+}
+
+// TestSmokeHookLatency measures the keyboard hook's own work per keystroke,
+// which every keystroke in the session waits for.
+func TestSmokeHookLatency(t *testing.T) {
+	smokeSetup(t)
+	kb := kbdllhookstruct{VkCode: 0x41, ScanCode: 0x1E}
+	const n = 20000
+	start := time.Now()
+	for range n {
+		keyboardHookProc(0, wmKeyDown, uintptr(unsafe.Pointer(&kb)))
+		keyboardHookProc(0, wmKeyUp, uintptr(unsafe.Pointer(&kb)))
+	}
+	perKey := time.Since(start) / (2 * n)
+	t.Logf("hook callback: %v per key event", perKey)
+	// Windows' LowLevelHooksTimeout is up to 1s; anything near a
+	// millisecond would already be a noticeable regression.
+	if perKey > time.Millisecond {
+		t.Errorf("hook callback takes %v per key event", perKey)
+	}
+}
+
+func guiResources() (gdi, user uintptr) {
+	self, _, _ := procGetCurrentProcess.Call()
+	gdi, _, _ = procGetGuiResources.Call(self, grGDIObjects)
+	user, _, _ = procGetGuiResources.Call(self, grUserObjects)
+	return gdi, user
+}
+
+func TestSmokeLogWindow(t *testing.T) {
+	smokeSetup(t)
+	ui = uiTextJA
+	if err := openLogWindow(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if logWindow != 0 {
+			procDestroyWindow.Call(logWindow)
+		}
+	}()
+	logLine("smoke test line")
+	pumpPending()
+	if got := windowText(logEdit); !strings.Contains(got, "smoke test line") {
+		t.Errorf("log window text = %q, want it to contain the logged line", got)
+	}
+	saveScreenshot(t, logWindow, "log.png")
+}
+
+func TestSmokeHooksInstall(t *testing.T) {
+	smokeSetup(t)
+	if err := startHookThread(trayInstance); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func smokeSetup(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	offscreenWindows = true
+	if trayInstance == 0 {
+		trayInstance, _, _ = procGetModuleHandleW.Call(0)
+	}
+	applySettings(defaultSettings())
+}
+
+// pumpPending dispatches queued messages so freshly created controls
+// paint before they're measured or captured.
+func pumpPending() {
+	var m msg
+	for range 200 {
+		if ret, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmRemove); ret == 0 {
+			return
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
+// checkLabelsFit fails for any static text, button, check box or radio
+// button whose text is wider than the control, i.e. would be clipped —
+// the layout bug that showed up whenever a label changed in either
+// language.
+func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
+	t.Helper()
+	check, _, _ := procGetSystemMetrics.Call(smCXMenuCheck)
+	for ctl, _, _ := procGetWindow.Call(parent, gwChild); ctl != 0; ctl, _, _ = procGetWindow.Call(ctl, gwHwndNext) {
+		class := windowClassName(ctl)
+		text := windowText(ctl)
+		if text == "" || (class != "Static" && class != "Button") {
+			continue
+		}
+		var r rect
+		procGetClientRect.Call(ctl, uintptr(unsafe.Pointer(&r)))
+		available := int(r.Right - r.Left)
+		style, _, _ := procGetWindowLongPtrW.Call(ctl, ^uintptr(15)) // GWL_STYLE (-16)
+		switch style & 0x0F {
+		case bsAutoCheck, bsAutoRadio:
+			available -= int(check) + dpiScale(6)
+		case bsGroupBox:
+			available -= dpiScale(16)
+		}
+		for _, line := range strings.Split(text, "\n") {
+			if w := textWidth(ctl, line); w > available {
+				t.Errorf("%s: %s %q is %dpx wide but only %dpx fit", lang, class, line, w, available)
+			}
+		}
+	}
+}
+
+func textWidth(ctl uintptr, s string) int {
+	dc, _, _ := procGetDC.Call(ctl)
+	defer procReleaseDC.Call(ctl, dc)
+	old, _, _ := procSelectObject.Call(dc, settingsFont)
+	defer procSelectObject.Call(dc, old)
+	u, _ := syscall.UTF16FromString(s)
+	var size struct{ CX, CY int32 }
+	procGetTextExtentPoint32W.Call(dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&size)))
+	return int(size.CX)
+}
+
+func windowText(hwnd uintptr) string {
+	n, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	buf := make([]uint16, n+1)
+	procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return syscall.UTF16ToString(buf)
+}
+
+// saveScreenshot writes hwnd's rendering as a PNG to $SMOKE_OUT, for a
+// person (or an AI) to look at; it's skipped when SMOKE_OUT is unset.
+func saveScreenshot(t *testing.T, hwnd uintptr, name string) {
+	t.Helper()
+	dir := os.Getenv("SMOKE_OUT")
+	if dir == "" {
+		return
+	}
+	var r rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	w, h := int(r.Right-r.Left), int(r.Bottom-r.Top)
+
+	screen, _, _ := procGetDC.Call(0)
+	defer procReleaseDC.Call(0, screen)
+	mem, _, _ := procCreateCompatibleDC.Call(screen)
+	defer procDeleteDC.Call(mem)
+	bmp, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
+	defer procDeleteObject.Call(bmp)
+	old, _, _ := procSelectObject.Call(mem, bmp)
+	// Flag 0 makes the window paint itself into mem (WM_PRINT). The DWM
+	// copy PW_RENDERFULLCONTENT would read is never drawn for an
+	// off-screen window, so it comes out black.
+	procPrintWindow.Call(hwnd, mem, 0)
+	procSelectObject.Call(mem, old)
+
+	// BITMAPINFOHEADER; a negative height asks for top-down rows.
+	hdr := struct {
+		Size                   uint32
+		Width, Height          int32
+		Planes, BitCount       uint16
+		Compression, SizeImage uint32
+		XPels, YPels           int32
+		ClrUsed, ClrImportant  uint32
+	}{Size: 40, Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
+	pix := make([]byte, w*h*4)
+	procGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&hdr)), 0)
+
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < len(pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 0xFF // BGRA -> RGBA
+	}
+	f, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Errorf("save screenshot: %v", err)
+		return
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Errorf("save screenshot: %v", err)
+	}
+}

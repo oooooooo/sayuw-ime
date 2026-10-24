@@ -78,6 +78,18 @@ tasks:
       # terminal.
       - '"{{.INSTALL_DIR}}/{{.BINARY}}" {{.CLI_ARGS}}'
 
+  smoke:
+    desc: Run the Windows-only smoke tests on this PC via WSL interop (opens windows briefly; screenshots go to smoke-out/)
+    env:
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      - mkdir -p smoke-out
+      - go test -c -o smoke-out/smoke.test.exe .
+      # WSLENV's /p flag hands SMOKE_OUT to the Windows process as a
+      # Windows path, so the screenshots land back in this directory.
+      - WSLENV=SMOKE_OUT/p SMOKE_OUT="$PWD/smoke-out" timeout 120 ./smoke-out/smoke.test.exe -test.run Smoke -test.v
+
   test:
     desc: Run unit tests for the platform-independent logic
     cmds:

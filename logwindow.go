@@ -119,12 +119,16 @@ func openLogWindow() error {
 	if err != nil {
 		return err
 	}
+	x, y := cwUseDefault, cwUseDefault
+	if offscreenWindows {
+		x, y = offscreenXY, offscreenXY
+	}
 	hwnd, _, err := procCreateWindowExW.Call(
-		0,
+		windowExStyle(),
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(title)),
 		wsOverlappedWindow,
-		cwUseDefault, cwUseDefault, 640, 420,
+		uintptr(x), uintptr(y), 640, 420,
 		0, 0,
 		trayInstance,
 		0,
@@ -134,9 +138,35 @@ func openLogWindow() error {
 	}
 	logWindow = hwnd
 	syncLogKeys()
+	showWindow(hwnd)
+	return nil
+}
+
+// offscreenWindows makes the settings and log windows open off-screen,
+// unactivated and without a taskbar button. Only the smoke tests set it,
+// so running them doesn't take over the desktop of whoever runs them.
+var offscreenWindows bool
+
+const (
+	offscreenXY      = -32000
+	wsExToolWindow   = 0x00000080
+	swShowNoActivate = 4
+)
+
+func windowExStyle() uintptr {
+	if offscreenWindows {
+		return wsExToolWindow
+	}
+	return 0
+}
+
+func showWindow(hwnd uintptr) {
+	if offscreenWindows {
+		procShowWindow.Call(hwnd, swShowNoActivate)
+		return
+	}
 	procShowWindow.Call(hwnd, swShow)
 	procSetForegroundWindow.Call(hwnd)
-	return nil
 }
 
 func logWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) uintptr {

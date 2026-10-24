@@ -168,9 +168,12 @@ func createSettingsWindow() error {
 	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
 	w, h := int(r.Right-r.Left), int(r.Bottom-r.Top)
 	x, y := centerOnCursorMonitor(w, h)
+	if offscreenWindows {
+		x, y = offscreenXY, offscreenXY
+	}
 
 	hwnd, _, err := procCreateWindowExW.Call(
-		0,
+		windowExStyle(),
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(utf16Ptr(ui.SettingsTitle))),
 		style,
@@ -184,8 +187,7 @@ func createSettingsWindow() error {
 	}
 	settingsWindow = hwnd
 	addSettingsControls(hwnd)
-	procShowWindow.Call(hwnd, swShow)
-	procSetForegroundWindow.Call(hwnd)
+	showWindow(hwnd)
 	return nil
 }
 
