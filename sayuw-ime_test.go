@@ -617,3 +617,25 @@ func TestResolveSettings(t *testing.T) {
 		}
 	})
 }
+
+// TestRulesCopiedFromLogLoseQuotes: the [focus] log quotes its values
+// (exe="chrome.exe" ... name="..."), and a rule typed with those quotes
+// would be saved but never match.
+func TestRulesCopiedFromLogLoseQuotes(t *testing.T) {
+	bars, err := parseAddressBars(`"msedge.exe": "アドレスと検索バー"` + "\n" + `chrome.exe: "Address and search bar"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []addressBarRule{{"msedge.exe", "アドレスと検索バー"}, {"chrome.exe", "Address and search bar"}}
+	if !reflect.DeepEqual(bars, want) {
+		t.Errorf("parseAddressBars() = %+v, want %+v", bars, want)
+	}
+	if got := parseTerminals(`"mintty.exe"`); !reflect.DeepEqual(got, []string{"mintty.exe"}) {
+		t.Errorf("parseTerminals() = %q, want [mintty.exe]", got)
+	}
+	// A quote that isn't a matching pair around the value stays: it might
+	// be part of a name.
+	if got := parseTerminals(`"odd.exe`); !reflect.DeepEqual(got, []string{`"odd.exe`}) {
+		t.Errorf("parseTerminals() = %q, want the unpaired quote kept", got)
+	}
+}

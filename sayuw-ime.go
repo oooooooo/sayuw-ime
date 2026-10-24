@@ -457,7 +457,11 @@ func (r autoOffRules) shouldForceIMEOff(prevExe, exe, class string, role uint32,
 
 // parseTerminals parses one exe name per line, ignoring blank lines.
 func parseTerminals(text string) []string {
-	return splitLines(text)
+	lines := splitLines(text)
+	for i, l := range lines {
+		lines[i] = unquote(l)
+	}
+	return lines
 }
 
 func formatTerminals(ts []string) string {
@@ -471,7 +475,7 @@ func parseAddressBars(text string) ([]addressBarRule, error) {
 	out := []addressBarRule{} // non-nil; see splitLines
 	for _, line := range splitLines(text) {
 		exe, name, ok := strings.Cut(line, ":")
-		exe, name = strings.TrimSpace(exe), strings.TrimSpace(name)
+		exe, name = unquote(exe), unquote(name)
 		if !ok || exe == "" || name == "" {
 			return nil, &addressBarRuleError{Line: line}
 		}
@@ -491,6 +495,17 @@ func formatAddressBars(rs []addressBarRule) string {
 // splitLines returns a non-nil slice even for empty text: a nil list is
 // saved as JSON null, which loading reads as "never set" and replaces with
 // the defaults, so a list the user cleared would come back.
+// unquote trims spaces and one pair of double quotes around s. The [focus]
+// log quotes its values (exe="chrome.exe"), so a rule copied from it
+// would otherwise keep the quotes, save fine, and never match.
+func unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
 func splitLines(text string) []string {
 	out := []string{}
 	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
