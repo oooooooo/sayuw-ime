@@ -48,8 +48,14 @@ tasks:
         sh: wslpath -u "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n')/AppData/Local/win-win-ime"
     cmds:
       - mkdir -p "{{.INSTALL_DIR}}"
+      # Windows refuses to overwrite a running exe, and a login-resident
+      # copy is normally running. /F is required because the background
+      # process owns no window for taskkill's graceful path to close; the
+      # output is discarded (it's CP932, garbled in WSL) along with the
+      # error for when nothing is running.
+      - taskkill.exe /F /IM {{.BINARY}} >/dev/null 2>&1 || true
       - cp {{.BINARY}} "{{.INSTALL_DIR}}/{{.BINARY}}"
-      - echo "installed to {{.INSTALL_DIR}}/{{.BINARY}}"
+      - echo "installed to {{.INSTALL_DIR}}/{{.BINARY}}; any running copy was stopped, start it again to pick up the new build"
 
   test:
     desc: Run unit tests for the platform-independent logic

@@ -61,6 +61,9 @@ task clean     # remove win-win-ime.exe
 %USERPROFILE%` (WSL interop) and `wslpath -u` to resolve the current
 Windows user's profile dir rather than hardcoding a username — `$USER`/
 `$HOME` are the WSL-side identity, not the Windows one, and can differ.
+It also runs `taskkill.exe /F` on any running copy first, since Windows
+won't let `cp` overwrite a running exe; it doesn't restart it, because the
+flags the stopped copy was running with aren't known to the task.
 
 `task build`/`task winres` require the [go-winres](https://github.com/tc-hib/go-winres)
 CLI (`go install github.com/tc-hib/go-winres@latest`) on PATH; it's a

@@ -81,7 +81,10 @@ task install
 インタロップ(`cmd.exe`)でその時ログインしている Windows ユーザーの
 `%USERPROFILE%` を自動取得し、`%LOCALAPPDATA%\win-win-ime\win-win-ime.exe`
 へコピーします(ユーザー名を決め打ちしていないので誰の環境でもそのまま
-使えます)。手動でコピーする場合は次のようにしてください:
+使えます)。コピーの前に、動いている win-win-ime を `taskkill /F` で
+止めます(Windows は実行中の exe を上書きできないため)。コピー後は
+自動では起動し直さないので、自分で起動してください。
+手動でコピーする場合は、先に win-win-ime を止めてから次のようにしてください:
 
 ```sh
 mkdir -p "/mnt/c/Users/<you>/AppData/Local/win-win-ime"
