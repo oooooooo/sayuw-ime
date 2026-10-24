@@ -94,9 +94,11 @@ var (
 
 	hookHandle uintptr
 
-	// passThrough, when set via -pass-through, lets the Shift+LWin /
-	// Shift+RWin IME hotkeys propagate to other apps/OS instead of being
-	// swallowed by this hook.
+	// passThrough, when set via -pass-through, lets the <prefix>+LWin /
+	// <prefix>+RWin IME hotkeys propagate to other apps/OS instead of being
+	// swallowed by this hook. It's deliberately not a saved setting: it is
+	// only useful alongside another tool hooking the same keys, so it isn't
+	// worth a place in the settings window.
 	passThrough bool
 
 	// debug, when set via -debug, prints per-key and IME hotkey activity
@@ -104,12 +106,16 @@ var (
 	// want when it's launched automatically at Windows login.
 	debug bool
 
+	// prefix and autoOff are the running settings (see settings and
+	// applySettings): saved ones, overridden for this run by -prefix /
+	// -auto-off given on the command line.
+	//
 	// prefix is the modifier key (Shift/Ctrl/Alt) that must be held
-	// alongside Left/Right Win to trigger the IME hotkey, set via -prefix.
+	// alongside Left/Right Win to trigger the IME hotkey.
 	prefix = prefixCtrl
 
-	// autoOff, on unless -auto-off=false, forces the IME off when focus
-	// enters a field matched by shouldForceIMEOff.
+	// autoOff forces the IME off when focus enters a field matched by
+	// shouldForceIMEOff.
 	autoOff bool
 
 	// foreground, when set via -foreground, keeps the hook in this process
@@ -210,12 +216,12 @@ func relaunchDetached(args []string) (int, error) {
 }
 
 // registerStartup points the per-user "Run" registry key at this
-// executable's absolute path plus args (the flags the user explicitly
-// passed alongside -startup, e.g. "-prefix=shift" — see flag.Visit in
-// main), so Windows launches it automatically at login with the same
-// configuration. HKCU (not HKLM) is used deliberately so no admin rights
-// are required.
-func registerStartup(args []string) error {
+// executable's absolute path, so Windows launches it automatically at
+// login. HKCU (not HKLM) is used deliberately so no admin rights are
+// required. No flags are registered: settings come from the registry (see
+// loadSettings), and flags on the Run entry would override whatever the
+// settings window saves at every login.
+func registerStartup() error {
 	exePath, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
@@ -223,51 +229,14 @@ func registerStartup(args []string) error {
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
 	}
+	return regSetString(runKeyPath, runValueName, `"`+exePath+`"`)
+}
 
-	cmd := `"` + exePath + `"`
-	for _, a := range args {
-		cmd += " " + a
-	}
-
-	subKey, err := syscall.UTF16PtrFromString(runKeyPath)
-	if err != nil {
-		return err
-	}
-	var hKey uintptr
-	ret, _, _ := procRegCreateKeyExW.Call(
-		uintptr(hkeyCurrentUser),
-		uintptr(unsafe.Pointer(subKey)),
-		0, 0, 0,
-		uintptr(regKeySetValue),
-		0,
-		uintptr(unsafe.Pointer(&hKey)),
-		0,
-	)
-	if ret != 0 {
-		return fmt.Errorf("RegCreateKeyExW failed: error %d", ret)
-	}
-	defer procRegCloseKey.Call(hKey)
-
-	valueName, err := syscall.UTF16PtrFromString(runValueName)
-	if err != nil {
-		return err
-	}
-	data, err := syscall.UTF16FromString(cmd)
-	if err != nil {
-		return err
-	}
-	ret, _, _ = procRegSetValueExW.Call(
-		hKey,
-		uintptr(unsafe.Pointer(valueName)),
-		0,
-		uintptr(regSZ),
-		uintptr(unsafe.Pointer(&data[0])),
-		uintptr(len(data)*2),
-	)
-	if ret != 0 {
-		return fmt.Errorf("RegSetValueExW failed: error %d", ret)
-	}
-	return nil
+// isStartupRegistered reports whether the Run value registerStartup writes
+// exists, i.e. whether the settings window's login checkbox starts checked.
+func isStartupRegistered() bool {
+	_, ok := regGetString(runKeyPath, runValueName)
+	return ok
 }
 
 // unregisterStartup removes the Run value registerStartup created. It is a
@@ -370,20 +339,28 @@ func main() {
 		"register win-win-ime to run automatically at Windows login, then start monitoring")
 	uninstall := flag.Bool("uninstall", false,
 		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
-	prefixFlag := flag.String("prefix", "ctrl",
+	// -prefix / -auto-off only override the saved settings for this run
+	// (see settings.applyFlag); their variables are unused.
+	flag.String("prefix", "ctrl",
 		"modifier held with Left/Right Win to trigger the IME hotkey: shift, ctrl, or alt")
-	flag.BoolVar(&autoOff, "auto-off", true,
+	flag.Bool("auto-off", true,
 		"turn the IME off when focus enters Windows Terminal or Chrome's address bar")
 	flag.BoolVar(&foreground, "foreground", false,
 		"keep running in this terminal instead of detaching into the background (implied by -debug)")
 	flag.Parse()
 
-	parsedPrefix, err := parseHotkeyPrefix(*prefixFlag)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	s := loadSettings()
+	var flagErr error
+	flag.Visit(func(f *flag.Flag) {
+		if err := s.applyFlag(f.Name, f.Value.String()); err != nil && flagErr == nil {
+			flagErr = err
+		}
+	})
+	if flagErr != nil {
+		fmt.Fprintln(os.Stderr, flagErr)
 		os.Exit(2)
 	}
-	prefix = parsedPrefix
+	applySettings(s)
 
 	if *uninstall {
 		if err := unregisterStartup(); err != nil {
@@ -395,11 +372,14 @@ func main() {
 	}
 
 	if *startup {
-		if err := registerStartup(visitedFlagArgs("startup", "uninstall")); err != nil {
+		if err := registerStartup(); err != nil {
 			fmt.Fprintln(os.Stderr, "failed to register startup entry:", err)
 			os.Exit(1)
 		}
 		fmt.Println("win-win-ime: registered to run automatically at Windows login")
+		if len(visitedFlagArgs("startup", "uninstall", "debug", "foreground")) > 0 {
+			fmt.Println("win-win-ime: options given here apply to this run only; save them from the tray menu's Settings to keep them at login")
+		}
 	}
 
 	// -debug forces the foreground: a detached process has no console, so
@@ -461,6 +441,11 @@ func main() {
 		)
 		if int32(ret) <= 0 {
 			break
+		}
+		if settingsWindow != 0 {
+			if ret, _, _ := procIsDialogMessageW.Call(settingsWindow, uintptr(unsafe.Pointer(&m))); ret != 0 {
+				continue
+			}
 		}
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))

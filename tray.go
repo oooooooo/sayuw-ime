@@ -25,6 +25,7 @@ const (
 	wmContextMenu = 0x007B
 
 	nimAdd    = 0x00000000
+	nimModify = 0x00000001
 	nimDelete = 0x00000002
 
 	nifMessage = 0x00000001
@@ -47,11 +48,13 @@ const (
 	// app icon, which go-winres links into the exe as a named resource.
 	trayIconResource = "APP"
 
-	menuIDDebug = 1
-	menuIDExit  = 2
+	menuIDDebug    = 1
+	menuIDExit     = 2
+	menuIDSettings = 3
 
-	menuLabelDebug = "Show pressed keys"
-	menuLabelExit  = "Exit"
+	menuLabelDebug    = "Show pressed keys"
+	menuLabelSettings = "Settings..."
+	menuLabelExit     = "Exit"
 )
 
 type wndClassExW struct {
@@ -193,6 +196,21 @@ func loadTrayIcon(hInstance uintptr) uintptr {
 }
 
 func addTrayIcon() error {
+	nid := trayIconData()
+	if ret, _, err := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); ret == 0 {
+		return fmt.Errorf("Shell_NotifyIconW(NIM_ADD): %w", err)
+	}
+	return nil
+}
+
+// updateTrayTooltip refreshes the tooltip after the settings window changes
+// the prefix it spells out.
+func updateTrayTooltip() {
+	nid := trayIconData()
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+}
+
+func trayIconData() notifyIconDataW {
 	nid := notifyIconDataW{
 		HWnd:             trayWindow,
 		UFlags:           nifMessage | nifIcon | nifTip,
@@ -203,10 +221,7 @@ func addTrayIcon() error {
 	if tip, err := syscall.UTF16FromString(formatTrayTooltip(prefix)); err == nil {
 		copy(nid.SzTip[:len(nid.SzTip)-1], tip)
 	}
-	if ret, _, err := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); ret == 0 {
-		return fmt.Errorf("Shell_NotifyIconW(NIM_ADD): %w", err)
-	}
-	return nil
+	return nid
 }
 
 func removeTrayIcon() {
@@ -229,6 +244,8 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 		switch uint32(wParam) & 0xFFFF {
 		case menuIDDebug:
 			toggleLogWindow()
+		case menuIDSettings:
+			openSettingsWindow()
 		case menuIDExit:
 			procDestroyWindow.Call(hwnd)
 		}
@@ -262,6 +279,7 @@ func showTrayMenu(hwnd uintptr) {
 	if logWindow != 0 {
 		debugFlags |= mfChecked
 	}
+	appendMenuItem(menu, mfString, menuIDSettings, menuLabelSettings)
 	appendMenuItem(menu, debugFlags, menuIDDebug, menuLabelDebug)
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	appendMenuItem(menu, mfString, menuIDExit, menuLabelExit)

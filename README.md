@@ -31,17 +31,10 @@ task start     # コピーした exe を起動する
 `task install` と `task start` は、動いている win-win-ime を先に止めます。
 コードを更新したときも、同じ 2 つを実行してください。
 
-Windows へのログイン時に自動で起動させるには、コピーした exe を `-startup` を付けて 1 回実行します。
+Windows へのログイン時に自動で起動させるには、トレイアイコンの右クリックメニューの `Settings...` で
+`Start at Windows login` をオンにします。
 
-```powershell
-& "$env:LOCALAPPDATA\win-win-ime\win-win-ime.exe" -startup
-```
-
-`-startup` と一緒に指定したオプションも登録されます(例: `-startup -prefix shift`)。
-登録は毎回上書きされるので、設定を変えるときは必要なオプションをすべて付けて実行し直してください。
-登録を解除するには `-uninstall` を付けて実行します。
-
-> `-startup` は必ず `%LOCALAPPDATA%\win-win-ime` にコピーした exe から実行してください。
+> 自動起動の登録は、`%LOCALAPPDATA%\win-win-ime` にコピーした exe(`task start` で起動したもの)で行ってください。
 > WSL 側のパスの exe で登録すると、Windows の「スタートアップ アプリ」一覧にアイコンとアプリ名が表示されません。
 
 ## 使い方
@@ -55,21 +48,31 @@ Windows へのログイン時に自動で起動させるには、コピーした
 起動するとバックグラウンドで常駐し、タスクトレイに「あa」のアイコンが出ます。
 アイコンの右クリックメニューでは次を選べます。
 
+- `Settings...`: 設定画面を開きます(下記)。
 - `Show pressed keys`: 押したキー、IME の切り替え、フォーカスの移動をログウィンドウに表示します。
   ログウィンドウを閉じるとログ表示が止まります(win-win-ime は動き続けます)。
 - `Exit`: win-win-ime を終了します。
 
 アイコンが見当たらないときは、タスクバー右下の `^` の中を探してください。
 
-## オプション
+## 設定
+
+`Settings...` で次を設定できます。`OK` を押すとすぐに反映され、次回以降の起動にも引き継がれます。
+
+| 項目 | 内容 |
+| --- | --- |
+| Hotkey modifier | ホットキーの修飾キー: `Ctrl`(既定) / `Shift` / `Alt` |
+| Turn the IME off when focusing ... | フォーカスによる自動 OFF(既定: オン) |
+| Start at Windows login | Windows ログイン時に自動で起動する |
+
+## コマンドライン引数
 
 `task start -- -prefix shift` のように、`--` の後に付けて指定します。
 
-| オプション | 内容 |
+| 引数 | 内容 |
 | --- | --- |
-| `-prefix shift\|ctrl\|alt` | ホットキーの修飾キー(既定: `ctrl`) |
-| `-auto-off=false` | フォーカスによる自動 OFF を無効にする |
-| `-pass-through` | ホットキーのキー入力を他のアプリにも渡す(既定では握りつぶし、スタートメニューが開くのを防ぐ) |
+| `-prefix shift\|ctrl\|alt` / `-auto-off=false` | 設定の同じ項目を、その回だけ上書きする |
+| `-pass-through` | ホットキーの Win キーの入力を他のアプリにも渡す(既定では握りつぶし、スタートメニューが開くのを防ぐ) |
 | `-debug` | ログを起動元のターミナルに出す(バックグラウンドへは回らない) |
 | `-foreground` | バックグラウンドへ回らず、起動元のターミナルで動かす |
 | `-startup` | Windows ログイン時の自動起動に登録する |
@@ -80,7 +83,7 @@ Windows へのログイン時に自動で起動させるには、コピーした
 - キーボードフックはキーロガーと同じ仕組みなので、ウイルス対策ソフトが警告することがあります。
 - 管理者権限で動いているアプリには、win-win-ime も管理者権限で動かさないとホットキーが効きません。
 - Chrome のアドレスバーは、表示言語が日本語か英語のときだけ判定できます。
-- `-startup` / `-uninstall` が変更するのは、現在のユーザーのレジストリ(`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)だけです。
+- 設定と自動起動の登録は、現在のユーザーのレジストリ(`HKCU\Software\win-win-ime` と `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)に保存します。
 
 ## 開発
 

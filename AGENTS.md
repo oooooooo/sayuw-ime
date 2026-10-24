@@ -8,7 +8,8 @@ This file provides guidance to AI coding agents when working with code in this r
 hook (`WH_KEYBOARD_LL`) to drive a global IME hotkey: `<prefix>+LeftWin` turns
 the focused window's Japanese IME off, `<prefix>+RightWin` turns it on, where
 `<prefix>` is Ctrl by default — chosen to match Ctrl+Space, the common IME
-toggle on macOS — and configurable to Shift or Alt via `-prefix`.
+toggle on macOS — and configurable to Shift or Alt in the settings window
+(or for one run via `-prefix`).
 Because the hook operates below per-app input routing, it works regardless
 of which window has focus (Chrome, a WSL terminal running vim, etc.). It is
 built and tested from Linux/WSL but only runs on Windows.
@@ -26,10 +27,16 @@ by `-debug`, which needs a console to log to) keeps the hook in the
 launching terminal instead of detaching.
 
 A notification-area (tray) icon is the running process's only UI: its
-right-click menu toggles that same key logging (`Show pressed keys`,
-which opens a log window of the process's own) and quits the process
-(`Exit`). Without it a detached, silent, window-less process could
-only be killed from Task Manager.
+right-click menu opens the settings window (`Settings...`), toggles that
+same key logging (`Show pressed keys`, which opens a log window of the
+process's own) and quits the process (`Exit`). Without it a detached,
+silent, window-less process could only be killed from Task Manager.
+
+Settings (`-prefix`, `-auto-off`) are stored in
+`HKCU\Software\win-win-ime` and edited in the settings window. The flags
+of the same names override the stored values for that one run and are
+never saved (`settings.applyFlag`, applied via `flag.Visit` so only
+explicitly-passed flags count).
 
 The binary embeds an icon and version-info resource (product name
 "Win-Win IME", see `winres/`) so Windows' Settings/Task Manager startup
@@ -101,16 +108,12 @@ logic can be tested without a Windows host:
     `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry value
     at this executable's resolved path via `RegCreateKeyExW` /
     `RegSetValueExW`, so Windows launches it at login without needing
-    admin rights. It also appends whatever flags the user explicitly
-    passed alongside `-startup` (collected via `flag.Visit`, excluding
-    `startup`/`uninstall` themselves, as `-name=value` pairs) to the
-    registered command line — otherwise the auto-started process would
-    run with no args at all and silently fall back to every flag's
-    default (this was a real bug: `-prefix` looked like it was being
-    ignored at login because the registered command was just the bare
-    exe path). Re-running `-startup` overwrites the previous registration
-    entirely, so it must be re-run with the full desired flag set each
-    time, not just the ones that changed. `unregisterStartup`
+    admin rights. It registers the bare exe path, no flags: settings come
+    from the registry, and flags on the Run entry would override what the
+    settings window saves at every login. (Before the settings window
+    existed, flags passed alongside `-startup` were appended there; the
+    settings window's OK re-registers to clear such old entries.)
+    `isStartupRegistered` backs the window's login checkbox. `unregisterStartup`
     (`-uninstall`) removes the value via `RegDeleteKeyValueW` (a no-op,
     not an error, if it was never set).
   - `relaunchDetached`, the default background behavior: it re-executes
@@ -122,17 +125,20 @@ logic can be tested without a Windows host:
     the `WIN_WIN_IME_DETACHED` env var (rather than a hidden flag, to keep
     it off the CLI surface) — without that check it would relaunch itself
     forever. `visitedFlagArgs` renders the explicitly-passed flags for the
-    child's command line, and is shared with `registerStartup`, which
-    needs the same rendering for the same reason. Note the child has no
+    child's command line, so one-run overrides survive the relaunch.
+    Note the child has no
     console, so `taskkill` needs `/F` to stop it.
   - The `-pass-through` / `-debug` / `-prefix` / `-auto-off` / `-foreground` /
     `-startup` / `-uninstall`
     flags (`debug` gates every `fmt.Println` call — the tool is silent by
     default, and also forces the foreground since a detached process has
-    nowhere to print; `-prefix` is parsed via `parseHotkeyPrefix` into the
-    package var `prefix`) and the keydown/keyup swallow-latching state
-    (`lwinDown`/`rwinDown`/`lwinSwallowNextUp`/`rwinSwallowNextUp`) used
-    to suppress the Start-menu side effect of a lone Win keyup.
+    nowhere to print; `-prefix` / `-auto-off` only override the saved
+    settings, see above; `-pass-through` is deliberately not a setting —
+    it only matters alongside another tool hooking the same keys, so it
+    stays a flag) and the keydown/keyup
+    swallow-latching state (`lwinDown`/`rwinDown`/`lwinSwallowNextUp`/
+    `rwinSwallowNextUp`) used to suppress the Start-menu side effect of a
+    lone Win keyup.
   - `runtime.LockOSThread` at the top of `main`: the hook, the tray
     window, and the `GetMessageW` loop are all thread-affine and must all
     stay on the goroutine's original OS thread.
@@ -149,6 +155,20 @@ logic can be tested without a Windows host:
     a login-resident process with no UI at all.
   - The icon is loaded by the resource name `APP`, which is the group name
     `winres/winres.json` gives it.
+- **`settings.go`** (`//go:build windows`) — `loadSettings` /
+  `saveSettings` (registry, via the `regGetString` / `regSetDWORD` / ...
+  helpers that `registerStartup` also uses) and `applySettings` /
+  `currentSettings`, which move a `settings` into and out of the package
+  vars `prefix` / `autoOff` the hook reads. Every reader
+  and writer runs on the message-loop thread, so no locking.
+- **`settingswindow.go`** (`//go:build windows`) — the `Settings...`
+  window: plain `BUTTON` controls (radio group for the prefix, check
+  boxes for auto-off / login startup) laid out in 96-DPI
+  pixels and scaled by `dpiScale`. The message loop in `main.go` runs
+  `IsDialogMessageW` for it, which provides Tab navigation and Enter/Esc
+  as OK/Cancel. OK applies the settings to the running process, updates
+  the tray tooltip, saves them, and (un)registers startup; on an error it
+  shows a message box and stays open.
 - **`logwindow.go`** (`//go:build windows`) — the log window `Show pressed
   keys` opens: a top-level window holding one read-only multiline EDIT
   control, capped at `maxLogLines`. All log output goes through `logLine`,

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -212,4 +213,37 @@ func shouldForceIMEOff(prevExe, exe string, role uint32, name string) bool {
 	default:
 		return false
 	}
+}
+
+// settings are the user-adjustable options the settings window edits and
+// the registry stores. Command-line flags of the same names override them
+// for one run only (see applyFlag).
+type settings struct {
+	Prefix  hotkeyPrefix
+	AutoOff bool
+}
+
+func defaultSettings() settings {
+	return settings{Prefix: prefixCtrl, AutoOff: true}
+}
+
+// applyFlag overrides the setting a command-line flag names. Flags that
+// aren't settings (e.g. -debug) are ignored, so the caller can feed it
+// every flag the user passed.
+func (s *settings) applyFlag(name, value string) error {
+	switch name {
+	case "prefix":
+		p, err := parseHotkeyPrefix(value)
+		if err != nil {
+			return err
+		}
+		s.Prefix = p
+	case "auto-off":
+		b, err := strconv.ParseBool(value)
+		if err != nil {
+			return fmt.Errorf("invalid -auto-off %q: %w", value, err)
+		}
+		s.AutoOff = b
+	}
+	return nil
 }

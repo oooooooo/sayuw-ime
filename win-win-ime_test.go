@@ -268,3 +268,30 @@ func TestFocusNeedsAccessible(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsApplyFlag(t *testing.T) {
+	tests := []struct {
+		name, flag, value string
+		want              settings
+		wantErr           bool
+	}{
+		{"prefix", "prefix", "shift", settings{Prefix: prefixShift, AutoOff: true}, false},
+		{"auto-off off", "auto-off", "false", settings{Prefix: prefixCtrl}, false},
+		{"pass-through is not a setting", "pass-through", "true", defaultSettings(), false},
+		{"non-setting flag is ignored", "debug", "true", defaultSettings(), false},
+		{"bad prefix", "prefix", "win", defaultSettings(), true},
+		{"bad bool", "auto-off", "maybe", defaultSettings(), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := defaultSettings()
+			err := s.applyFlag(tt.flag, tt.value)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("applyFlag(%q, %q) error = %v, wantErr %v", tt.flag, tt.value, err, tt.wantErr)
+			}
+			if s != tt.want {
+				t.Errorf("applyFlag(%q, %q) = %+v, want %+v", tt.flag, tt.value, s, tt.want)
+			}
+		})
+	}
+}
