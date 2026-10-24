@@ -152,7 +152,8 @@ thread with `wmHookEvent` to the tray window. Other shared state:
     ABI requires.
 - **`settings.go`** (`//go:build windows`) — `loadSettings` /
   `saveSettings`: all settings as one JSON document in the `Settings`
-  registry value (`marshalSettings`), so a save is a single atomic write
+  registry value (`marshalSettings` / `unmarshalSettings`, which live in
+  `sayuw-ime.go` so they're tested on Linux), so a save is a single atomic write
   and can't leave new values mixed with old; `loadLegacySettings` reads
   the earlier one-value-per-setting layout. Plus `applySettings` /
   `currentSettings`, and the `regGetString` / `regSetString` helpers that
@@ -161,18 +162,22 @@ thread with `wmHookEvent` to the tray window. Other shared state:
   window: plain controls (prefix radios, key combo boxes, auto-off check
   box, multiline edits for the rule lists, login check box) laid out in
   96-DPI pixels and scaled by `dpiScale`, centered on the monitor under
-  the cursor. The message loop runs `IsDialogMessageW` for it (Tab,
-  Enter/Esc). OK validates, saves, then applies (so a failed save leaves
-  nothing half-applied), then (un)registers startup; on any error it shows
-  a message box and stays open.
+  the cursor. Positions are absolute, so adding a control means moving
+  everything below it and raising `settingsClientH`. The message loop runs
+  `IsDialogMessageW` for it (Tab, Enter/Esc). OK reads the controls with
+  `settingsFromWindow` (from the zero value, so a forgotten control shows
+  up in the smoke round-trip test), validates, saves, then applies (so a
+  failed save leaves nothing half-applied), then (un)registers startup; on
+  any error it shows a message box and stays open.
 - **`tray.go`** (`//go:build windows`) — the notification-area icon
   (`Shell_NotifyIconW`), its menu, balloons, and the hidden window that
   receives their messages plus `wmHookEvent` / `wmOpenSettings`.
   `ensureTrayIcon` retries on a timer when the shell refuses the icon (a
   login launch can beat Explorer; `TaskbarCreated` after an Explorer
   restart does the same), since a resident hook without its only UI
-  could only be killed from Task Manager. The icon is loaded by the
-  resource name `APP`, the group name `winres/winres.json` gives it.
+  could only be killed from Task Manager. `showTrayBalloon` always uses
+  the warning icon. The icon is loaded by the resource name `APP`, the
+  group name `winres/winres.json` gives it.
 - **`logwindow.go`** (`//go:build windows`) — the `Show pressed keys`
   window: one read-only multiline EDIT, capped at `maxLogLines`. All log
   output goes through `logLine` (stdout under `-debug`, plus the window
@@ -204,7 +209,10 @@ thread with `wmHookEvent` to the tray window. Other shared state:
     isn't queried). Chrome reports focus entering its address bar but
     nothing when focus leaves it for the page, so address-bar rules fire on
     every matching event.
-  - `settings` / `defaultSettings` / `applyFlag`, `runCommand`, and the
+  - `settings` / `defaultSettings` / `applyFlag` / `resolveSettings`
+    (this run's flags over the saved settings, validated as a whole),
+    `marshalSettings` / `unmarshalSettings`, `unquote` (rules copied from
+    the `[focus]` log keep their quotes otherwise), `runCommand`, and the
     formatting helpers (`formatTrayTooltip`, `formatIMEActionLog`,
     `formatFocusLog`, `formatKeyWithMods`, `buildKeyLParam`).
 - **`ui_text.go`** — every string the GUI shows (tray menu, settings and
@@ -222,8 +230,11 @@ thread with `wmHookEvent` to the tray window. Other shared state:
   `task test` actually runs.
 - **`smoke_windows_test.go`** — `task smoke`'s tests, which need a real
   Windows desktop: settings load, the settings window in both languages
-  (every control present, every label fits its control, screenshots to
-  `smoke-out/`), GDI/USER objects not growing over open/close cycles, the
+  (the listed control IDs present, every label and combo box item fits its
+  control, screenshots to `smoke-out/`), reading non-default settings back
+  out of the window (two cases, so a forgotten control can't hide behind a
+  zero or default value), GDI/USER objects not growing over open/close
+  cycles, the
   hook callback's per-key cost, the log window, and hook installation.
   Windows are opened off-screen without activation (`offscreenWindows`)
   and captured with `PrintWindow(…, 0)`, since DWM never draws an

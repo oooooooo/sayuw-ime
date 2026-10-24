@@ -41,7 +41,15 @@ installs the hooks, and writes screenshots to `smoke-out/`.
   the user does (e.g. parse the text the window holds → save → load), not
   a shortcut around it. Confirm it fails before fixing.
 - **Ask before changing behavior** the user relies on — hotkey semantics,
-  flags, settings, what's saved where — and offer the options first.
+  flags, existing settings and their defaults, what's saved where — and
+  offer the options first. Something new that's off by default needs no
+  asking, but choices the request left open (its default, how existing
+  users get it) do.
+- **Don't guess values only a real app can tell**, like a browser's
+  address-bar accessible name: ask the user to paste the `[focus]` line
+  from `Show pressed keys`.
+- **User-visible changes update README.md** (settings table, flags,
+  uninstall steps) in the same change.
 - **One purpose per commit**, with the reason in the body.
 - **Reviews state the threat model**: a per-user tool on a personal PC;
   malware running as the same user is out of scope (it could kill or
@@ -62,6 +70,19 @@ installs the hooks, and writes screenshots to `smoke-out/`.
   (`//go:uintptrescapes`).
 - **Register login startup only from the installed copy** under
   `%LOCALAPPDATA%\sayuw-ime`, never from the WSL build directory.
+- **Saved settings beat defaults.** Once the settings window has been
+  saved, the saved rule lists are used as they are, so a new entry in
+  `defaultAutoOffRules` only reaches users who never saved — say so, or add
+  a migration keyed on `savedSettings.Version`. A field missing from older
+  saved JSON decodes as its zero value, so a boolean whose default is true
+  must be a pointer in `savedSettings` (as `AutoOff` is).
+- **Adding a setting touches all of:** `settings` and `defaultSettings`;
+  `savedSettings`, `marshalSettings`, `unmarshalSettings`; `applySettings`
+  / `currentSettings` and the running state they set; the settings window
+  (`addSettingsControls`, `settingsFromWindow`, and the absolute layout
+  below the new control plus `settingsClientH`); both `uiText` catalogs;
+  the README settings table; and in `smoke_windows_test.go`, the control
+  ID list and both round-trip cases.
 - Prefer putting pure logic (parsing, decisions, formatting) in
   `sayuw-ime.go` so `task test` covers it on Linux.
 
