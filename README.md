@@ -15,6 +15,11 @@ Windows 上でグローバルなキーボードフックを張り、`Ctrl + 左W
   他アプリ・OS には伝播しません（Windows キー単体によるスタートメニュー
   起動などの誤動作を防ぐため）。他アプリにも通常通り伝播させたい場合は
   `-pass-through` オプションを付けて起動してください。
+- 日本語をほぼ入力しない場所にフォーカスが移ると、IME を自動で OFF に
+  します。対象は Windows Terminal(WSL のシェルなど)と、Chrome の
+  アドレスバー(マウスでクリックした場合も含む)です。OFF にするのは
+  フォーカスが移った瞬間だけなので、その後で `Ctrl + 右Win` で ON に
+  すれば日本語を入力できます。不要なら `-auto-off=false` で無効にできます。
 - 既定では起動するとバックグラウンドへ回り、起動元のターミナルを閉じても
   常駐し続けます。ターミナルに繋いだまま動かしたいときは `-foreground` を
   付けてください。
@@ -153,6 +158,18 @@ taskkill /F /PID 1234
 `-foreground` と同じくバックグラウンドへは回りません。
 
 ```powershell
+.\win-win-ime.exe -auto-off=false
+```
+
+`-auto-off=false` を付けると、Windows Terminal や Chrome のアドレスバーに
+フォーカスが移ったときに IME を自動で OFF にする動作を無効にします。
+Chrome のアドレスバーは、Windows のアクセシビリティ情報で得られる名前
+(`アドレス検索バー` / `Address and search bar`)で判定しています。
+Chrome の表示言語がこの 2 つ以外だと、Chrome 側の自動 OFF は効きません。
+`-debug` を付けると、フォーカスが移るたびに `[focus] exe=... name=...` の
+行が出力されるので、判定に使う値を確認できます。
+
+```powershell
 .\win-win-ime.exe -pass-through
 ```
 
@@ -199,8 +216,8 @@ Windows\CurrentVersion\Run` にこの実行ファイルのパスを登録し(管
 `-uninstall` を付けて実行すると、`-startup` で登録したレジストリの値を
 削除して終了します(監視は開始しません)。未登録の場合は何もせず終了します。
 
-`-debug` / `-pass-through` / `-prefix` / `-foreground` / `-startup` は
-組み合わせて指定できます
+`-debug` / `-pass-through` / `-prefix` / `-auto-off` / `-foreground` /
+`-startup` は組み合わせて指定できます
 (例: `.\win-win-ime.exe -startup -prefix shift -debug`)。`-uninstall` は他の
 オプションと組み合わせても常に削除のみ行って終了します。
 
@@ -262,7 +279,7 @@ task clean    # 生成物の削除
   起動し直して親は即終了する(コンソールを共有したままだとターミナルを
   閉じたときに一緒に殺されるため)。子は環境変数 `WIN_WIN_IME_DETACHED`
   で自分が起動し直された側だと判断する。外部依存なし（標準ライブラリのみ）。
-  `-pass-through` / `-debug` / `-prefix` / `-foreground` / `-startup` /
+  `-pass-through` / `-debug` / `-prefix` / `-auto-off` / `-foreground` / `-startup` /
   `-uninstall` フラグは `flag` パッケージで処理。
 - `tray.go`: `//go:build windows` タグ付き。通知領域アイコン
   (`Shell_NotifyIconW`)と、その右クリックメニュー(`TrackPopupMenu`)を

@@ -204,3 +204,67 @@ func TestFormatIMEActionLog(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatFocusLog(t *testing.T) {
+	tests := []struct {
+		name                      string
+		exe, class, role, accName string
+		want                      string
+	}{
+		{"all fields", "chrome.exe", "Chrome_WidgetWin_1", "editable text", "Address and search bar",
+			`[focus] exe="chrome.exe" class="Chrome_WidgetWin_1" role="editable text" name="Address and search bar"`},
+		{"empty fields stay in place", "", "ConsoleWindowClass", "", "",
+			`[focus] exe="" class="ConsoleWindowClass" role="" name=""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatFocusLog(tt.exe, tt.class, tt.role, tt.accName); got != tt.want {
+				t.Errorf("formatFocusLog() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestShouldForceIMEOff(t *testing.T) {
+	tests := []struct {
+		name    string
+		prevExe string
+		exe     string
+		role    uint32
+		accName string
+		want    bool
+	}{
+		{"entering windows terminal", "chrome.exe", "WindowsTerminal.exe", 0, "", true},
+		{"entering windows terminal at startup", "", "WindowsTerminal.exe", 0, "", true},
+		{"within windows terminal", "WindowsTerminal.exe", "WindowsTerminal.exe", 0, "", false},
+		{"within windows terminal, exe case differs", "windowsterminal.exe", "WindowsTerminal.exe", 0, "", false},
+		{"chrome address bar, ja", "WindowsTerminal.exe", "chrome.exe", roleSystemText, "アドレス検索バー", true},
+		{"chrome address bar, en", "chrome.exe", "chrome.exe", roleSystemText, "Address and search bar", true},
+		{"chrome address bar again", "chrome.exe", "chrome.exe", roleSystemText, "アドレス検索バー", true},
+		{"chrome find bar", "chrome.exe", "chrome.exe", roleSystemText, "検索", false},
+		{"chrome window", "WindowsTerminal.exe", "chrome.exe", 9, "Top Comments | Hacker News - Google Chrome", false},
+		{"address bar name with another role", "chrome.exe", "chrome.exe", 9, "アドレス検索バー", false},
+		{"address bar name in another app", "chrome.exe", "msedge.exe", roleSystemText, "アドレス検索バー", false},
+		{"unrelated app", "chrome.exe", "notepad.exe", roleSystemText, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := shouldForceIMEOff(tt.prevExe, tt.exe, tt.role, tt.accName); got != tt.want {
+				t.Errorf("shouldForceIMEOff(%q, %q, %d, %q) = %v, want %v", tt.prevExe, tt.exe, tt.role, tt.accName, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFocusNeedsAccessible(t *testing.T) {
+	for exe, want := range map[string]bool{
+		"chrome.exe":          true,
+		"Chrome.exe":          true,
+		"WindowsTerminal.exe": false,
+		"":                    false,
+	} {
+		if got := focusNeedsAccessible(exe); got != want {
+			t.Errorf("focusNeedsAccessible(%q) = %v, want %v", exe, got, want)
+		}
+	}
+}

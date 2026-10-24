@@ -121,7 +121,7 @@ logic can be tested without a Windows host:
     child's command line, and is shared with `registerStartup`, which
     needs the same rendering for the same reason. Note the child has no
     console, so `taskkill` needs `/F` to stop it.
-  - The `-pass-through` / `-debug` / `-prefix` / `-foreground` /
+  - The `-pass-through` / `-debug` / `-prefix` / `-auto-off` / `-foreground` /
     `-startup` / `-uninstall`
     flags (`debug` gates every `fmt.Println` call — the tool is silent by
     default, and also forces the foreground since a detached process has
@@ -154,6 +154,28 @@ logic can be tested without a Windows host:
     a login-resident process with no UI at all.
   - The icon is loaded by the resource name `APP`, which is the group name
     `winres/winres.json` gives it.
+- **`focus.go`** (`//go:build windows`) — a `SetWinEventHook`
+  (`EVENT_OBJECT_FOCUS`, out-of-context, so it is delivered through the
+  same `GetMessageW` loop) that turns the IME off (via `setIMEOpenStatus`)
+  whenever focus enters a field `shouldForceIMEOff` matches, unless
+  `-auto-off=false`. For Chrome's address bar it does this on every
+  matching focus event rather than only on a change, because in the
+  -debug log Chrome reported focus entering its address bar but nothing
+  when focus left it for page content. For Windows Terminal it only fires
+  when focus arrives from another exe (`lastFocusExe`): firing on every
+  Windows Terminal focus event turned the IME off in the middle of typing
+  Japanese, making the text being composed vanish. Focus events whose
+  root window isn't the foreground window are skipped for the auto-off
+  entirely: the IME's candidate window (e.g. Copilot Keyboard's
+  `APNGWndCls`) is such a popup, lives in the host app's process, and
+  reports focus when it opens. `lastFocusExe` is seeded from the
+  foreground window at startup so the first event isn't mistaken for
+  focus arriving from another app. While `debug` is on it
+  also logs each focus change's exe name, window class, and MSAA role/name
+  (`AccessibleObjectFromEvent` + raw `IAccessible` vtable calls via
+  `comCall`) — that log is how the matching rules were found. Querying
+  MSAA makes Chrome build its accessibility tree, so outside of logging it
+  is only done for exes `focusNeedsAccessible` names.
 - **`win-win-ime.go`** — OS-independent pure functions with no build tag,
   so they compile and test on any platform:
   - `buildKeyLParam` packs a scan code into the legacy `WM_KEYDOWN`-style
@@ -175,6 +197,10 @@ logic can be tested without a Windows host:
     `hotkeyPrefixKeyName`) the tray icon's tooltip. The VK code constants
     (`vkControl`, `vkShift`, `vkMenu`, `vkLWin`, `vkRWin`) live here too
     since they're plain numeric constants, not Win32 calls.
+  - `shouldForceIMEOff` / `focusNeedsAccessible` hold the IME auto-off
+    rules (all of Windows Terminal; Chrome only when the focused element
+    is `ROLE_SYSTEM_TEXT` named one of `chromeAddressBarNames`, which is
+    localized and so lists one name per Chrome UI language).
 - **`win-win-ime_test.go`** — tests for the above; this is what
   `task test` actually runs since `main.go` is excluded on non-Windows
   hosts.

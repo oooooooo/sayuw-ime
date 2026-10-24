@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -161,5 +162,54 @@ func formatIMEActionLog(a imeAction) string {
 		return "[win-win-ime] IME ON"
 	default:
 		return ""
+	}
+}
+
+// formatFocusLog renders the console line for a focus change. Every field
+// is quoted because any of them can be empty (an elevated process hides
+// its exe name, many elements have no accessible name), and a bare empty
+// field would shift the rest out of place.
+func formatFocusLog(exe, class, role, name string) string {
+	return fmt.Sprintf("[focus] exe=%q class=%q role=%q name=%q", exe, class, role, name)
+}
+
+// roleSystemText is MSAA's ROLE_SYSTEM_TEXT, the role of an editable text
+// field. The role is matched by number because its display text is
+// localized.
+const roleSystemText = 42
+
+// chromeAddressBarNames are the accessible names Chrome gives its address
+// bar. The name follows Chrome's UI language, so a language missing here
+// silently disables the Chrome rule in shouldForceIMEOff.
+var chromeAddressBarNames = []string{
+	"アドレス検索バー",
+	"Address and search bar",
+}
+
+// focusNeedsAccessible reports whether shouldForceIMEOff needs the focused
+// element's MSAA role and name for this exe, which the caller should
+// otherwise avoid fetching (see focusEventProc).
+func focusNeedsAccessible(exe string) bool {
+	return strings.EqualFold(exe, "chrome.exe")
+}
+
+// shouldForceIMEOff decides whether focus entering an element should turn
+// the IME off: Windows Terminal (shells, where Japanese is almost never
+// typed) and Chrome's address bar. Chrome is narrowed to the address bar
+// because its window class is the same for every field of its own UI,
+// including the find bar, where Japanese does get typed.
+//
+// Windows Terminal only counts when focus arrives from another exe
+// (prevExe): it reports focus events of its own while Japanese is being
+// typed in it, and turning the IME off on those made the text being
+// composed vanish.
+func shouldForceIMEOff(prevExe, exe string, role uint32, name string) bool {
+	switch {
+	case strings.EqualFold(exe, "WindowsTerminal.exe"):
+		return !strings.EqualFold(prevExe, exe)
+	case strings.EqualFold(exe, "chrome.exe"):
+		return role == roleSystemText && slices.Contains(chromeAddressBarNames, name)
+	default:
+		return false
 	}
 }

@@ -108,6 +108,10 @@ var (
 	// alongside Left/Right Win to trigger the IME hotkey, set via -prefix.
 	prefix = prefixCtrl
 
+	// autoOff, on unless -auto-off=false, forces the IME off when focus
+	// enters a field matched by shouldForceIMEOff.
+	autoOff bool
+
 	// foreground, when set via -foreground, keeps the hook in this process
 	// (and thus tied to the launching terminal) instead of relaunching it
 	// detached in the background.
@@ -368,6 +372,8 @@ func main() {
 		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
 	prefixFlag := flag.String("prefix", "ctrl",
 		"modifier held with Left/Right Win to trigger the IME hotkey: shift, ctrl, or alt")
+	flag.BoolVar(&autoOff, "auto-off", true,
+		"turn the IME off when focus enters Windows Terminal or Chrome's address bar")
 	flag.BoolVar(&foreground, "foreground", false,
 		"keep running in this terminal instead of detaching into the background (implied by -debug)")
 	flag.Parse()
@@ -431,6 +437,11 @@ func main() {
 
 	if err := initTray(hInstance); err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create the tray icon:", err)
+		os.Exit(1)
+	}
+
+	if err := initFocusWatch(); err != nil {
+		fmt.Fprintln(os.Stderr, "failed to watch focus changes:", err)
 		os.Exit(1)
 	}
 
