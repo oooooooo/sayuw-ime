@@ -14,13 +14,22 @@ of which window has focus (Chrome, a WSL terminal running vim, etc.). It is
 built and tested from Linux/WSL but only runs on Windows.
 
 By default the hook swallows the hotkey's key events (so Windows doesn't
-also open the Start menu) and prints nothing — it's meant to run silently,
-e.g. launched at login via `-startup` (undo with `-uninstall`). The
+also open the Start menu), prints nothing, and detaches into the
+background — it's meant to run silently, e.g. launched at login via
+`-startup` (undo with `-uninstall`). The
 `-pass-through` flag lets the hotkey's key events propagate normally
 instead of being swallowed, and `-debug` turns on console logging of every
 key press (`A`, `Ctrl+C`, `Alt+Shift+F5`, ...) plus each IME hotkey firing —
 this per-key logging was the tool's original purpose before it narrowed to
-the IME hotkey, and now exists mainly for debugging.
+the IME hotkey, and now exists mainly for debugging. `-foreground` (implied
+by `-debug`, which needs a console to log to) keeps the hook in the
+launching terminal instead of detaching.
+
+A notification-area (tray) icon is the running process's only UI: its
+right-click menu toggles that same key logging (`Show pressed keys`,
+allocating a console to print into when there isn't one) and quits the
+process (`Exit`). Without it a detached, silent, window-less process could
+only be killed from Task Manager.
 
 The binary embeds an icon and version-info resource (product name
 "Win-Win IME", see `winres/`) so Windows' Settings/Task Manager startup
@@ -67,7 +76,8 @@ won't build or vet on a non-Windows GOOS.
 The module is deliberately split across a build-tag boundary so most of the
 logic can be tested without a Windows host:
 
-- **`main.go`** (`//go:build windows`) — all Win32 interaction. Loads
+- **`main.go`** (`//go:build windows`) — the hook and the process
+  lifecycle; `tray.go` holds the rest of the Win32 surface. Loads
   `user32.dll` / `kernel32.dll` / `imm32.dll` / `advapi32.dll` via
   `syscall.NewLazyDLL` (no cgo, no external deps), installs the
   `WH_KEYBOARD_LL` hook with `SetWindowsHookExW`, and runs the blocking
@@ -99,12 +109,51 @@ logic can be tested without a Windows host:
     time, not just the ones that changed. `unregisterStartup`
     (`-uninstall`) removes the value via `RegDeleteKeyValueW` (a no-op,
     not an error, if it was never set).
-  - The `-pass-through` / `-debug` / `-prefix` / `-startup` / `-uninstall`
+  - `relaunchDetached`, the default background behavior: it re-executes
+    `os.Executable()` with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`
+    and the parent exits immediately, printing the child's pid. A process
+    that shares the launching terminal's console dies with that console
+    (`CTRL_CLOSE_EVENT`), so outliving the terminal requires an actual
+    detached child, not a flag on this process. The child is told apart by
+    the `WIN_WIN_IME_DETACHED` env var (rather than a hidden flag, to keep
+    it off the CLI surface) — without that check it would relaunch itself
+    forever. `visitedFlagArgs` renders the explicitly-passed flags for the
+    child's command line, and is shared with `registerStartup`, which
+    needs the same rendering for the same reason. Note the child has no
+    console, so `taskkill` needs `/F` to stop it.
+  - The `-pass-through` / `-debug` / `-prefix` / `-foreground` /
+    `-startup` / `-uninstall`
     flags (`debug` gates every `fmt.Println` call — the tool is silent by
-    default; `-prefix` is parsed via `parseHotkeyPrefix` into the package
-    var `prefix`) and the keydown/keyup swallow-latching state
+    default, and also forces the foreground since a detached process has
+    nowhere to print; `-prefix` is parsed via `parseHotkeyPrefix` into the
+    package var `prefix`) and the keydown/keyup swallow-latching state
     (`lwinDown`/`rwinDown`/`lwinSwallowNextUp`/`rwinSwallowNextUp`) used
     to suppress the Start-menu side effect of a lone Win keyup.
+  - `runtime.LockOSThread` at the top of `main`: the hook, the tray
+    window, and the `GetMessageW` loop are all thread-affine and must all
+    stay on the goroutine's original OS thread.
+- **`tray.go`** (`//go:build windows`) — the notification-area icon
+  (`Shell_NotifyIconW` from `shell32.dll`) and its right-click menu
+  (`TrackPopupMenu`), plus the hidden window (`trayWndProc`) both of those
+  need in order to receive messages; its messages arrive through the same
+  `GetMessageW` loop in `main.go`. Menu commands come back as `WM_COMMAND`
+  with `menuIDDebug`/`menuIDExit`. Points worth knowing:
+  - `setDebug` flips the same `debug` var the `-debug` flag sets, so the
+    hook callback needs no notion of where logging was turned on. Both run
+    on the message-loop thread, so the var needs no synchronization.
+  - Turning logging on in a background process means there is no stdout:
+    `ensureDebugConsole` calls `AllocConsole` and repoints `os.Stdout` at
+    `CONOUT$` (the inherited stdout belongs to the detached, console-less
+    launch). It deliberately does nothing when a console already exists —
+    that one belongs to the user's `-foreground` terminal and must not be
+    freed. `disableConsoleClose` then strips `SC_CLOSE` from that
+    console's system menu, because closing a console kills every process
+    attached to it, i.e. the hook.
+  - `TaskbarCreated` (a registered broadcast message) is handled because
+    an Explorer restart silently drops every tray icon, which would leave
+    a login-resident process with no UI at all.
+  - The icon is loaded by the resource name `APP`, which is the group name
+    `winres/winres.json` gives it.
 - **`win-win-ime.go`** — OS-independent pure functions with no build tag,
   so they compile and test on any platform:
   - `buildKeyLParam` packs a scan code into the legacy `WM_KEYDOWN`-style
@@ -122,7 +171,8 @@ logic can be tested without a Windows host:
     and Shift/Ctrl/Alt state — requiring exactly the configured modifier
     and none of the other two, so e.g. Ctrl+Shift+Win never misfires
     regardless of which one is configured as the prefix. `formatIMEActionLog`
-    renders the resulting console line. The VK code constants
+    renders the resulting console line, and `formatTrayTooltip` (via
+    `hotkeyPrefixKeyName`) the tray icon's tooltip. The VK code constants
     (`vkControl`, `vkShift`, `vkMenu`, `vkLWin`, `vkRWin`) live here too
     since they're plain numeric constants, not Win32 calls.
 - **`win-win-ime_test.go`** — tests for the above; this is what
@@ -140,4 +190,4 @@ logic can be tested without a Windows host:
 
 When adding new Win32-touching behavior, prefer extracting any pure
 computation (formatting, bit-packing, lookups) into `win-win-ime.go` so it
-stays testable from Linux/WSL rather than growing `main.go`.
+stays testable from Linux/WSL rather than growing `main.go`/`tray.go`.

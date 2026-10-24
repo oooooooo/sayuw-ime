@@ -10,7 +10,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"syscall"
 	"unsafe"
 )
@@ -36,6 +39,17 @@ const (
 	// no admin rights required, unlike the HKLM equivalent.
 	runKeyPath   = `Software\Microsoft\Windows\CurrentVersion\Run`
 	runValueName = "win-win-ime"
+
+	// detachedProcess/createNewProcessGroup make the relaunched copy own no
+	// console and no longer belong to the launching terminal's process
+	// group, so closing that terminal neither delivers CTRL_CLOSE_EVENT nor
+	// Ctrl+C/Ctrl+Break to it. See relaunchDetached.
+	detachedProcess       = 0x00000008
+	createNewProcessGroup = 0x00000200
+
+	// detachedEnvVar marks the relaunched copy so it installs the hook
+	// instead of relaunching itself again, forever.
+	detachedEnvVar = "WIN_WIN_IME_DETACHED"
 )
 
 type kbdllhookstruct struct {
@@ -94,6 +108,11 @@ var (
 	// alongside Left/Right Win to trigger the IME hotkey, set via -prefix.
 	prefix = prefixCtrl
 
+	// foreground, when set via -foreground, keeps the hook in this process
+	// (and thus tied to the launching terminal) instead of relaunching it
+	// detached in the background.
+	foreground bool
+
 	// lwinDown/rwinDown latch physical key state so OS auto-repeat on a
 	// held Win key doesn't refire the IME hotkey on every repeat.
 	lwinDown, rwinDown bool
@@ -142,6 +161,48 @@ func setIMEOpenStatus(open bool) {
 		openParam = 1
 	}
 	procSendMessageW.Call(imeWnd, uintptr(wmImeControl), uintptr(imcSetOpenStatus), openParam)
+}
+
+// visitedFlagArgs renders the flags the user explicitly passed as
+// "-name=value" pairs, skipping the named ones. Both the startup
+// registration and the background relaunch have to reproduce the current
+// configuration on another command line, and neither may carry the
+// one-shot flag that triggered it.
+func visitedFlagArgs(skip ...string) []string {
+	var args []string
+	flag.Visit(func(f *flag.Flag) {
+		if slices.Contains(skip, f.Name) {
+			return
+		}
+		args = append(args, fmt.Sprintf("-%s=%s", f.Name, f.Value.String()))
+	})
+	return args
+}
+
+// relaunchDetached starts a second copy of this executable in its own
+// console-less process group and returns its pid; the caller is expected to
+// exit right after. A process started from a terminal shares that
+// terminal's console and dies with it, so surviving the terminal requires
+// handing the hook over to a detached child rather than any flag on this
+// process.
+func relaunchDetached(args []string) (int, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return 0, fmt.Errorf("resolve executable path: %w", err)
+	}
+
+	cmd := exec.Command(exePath, args...)
+	cmd.Env = append(os.Environ(), detachedEnvVar+"=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: detachedProcess | createNewProcessGroup,
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	// Nothing ever calls Wait on this child, so release the handle rather
+	// than leaking it for the (brief) rest of this process's life.
+	return pid, cmd.Process.Release()
 }
 
 // registerStartup points the per-user "Run" registry key at this
@@ -291,6 +352,12 @@ func lowLevelKeyboardProc(nCode int32, wParam uintptr, lParam uintptr) uintptr {
 }
 
 func main() {
+	// The hook, the tray window, and the message loop below are all
+	// thread-affine: SetWindowsHookEx delivers callbacks on the thread that
+	// installed it and only if that same thread pumps messages, and a
+	// window's messages can only be dispatched by its creating thread.
+	runtime.LockOSThread()
+
 	flag.BoolVar(&passThrough, "pass-through", false,
 		"let the IME hotkey's key events (<prefix>+LeftWin / <prefix>+RightWin) propagate to other apps/OS instead of being swallowed")
 	flag.BoolVar(&debug, "debug", false,
@@ -301,6 +368,8 @@ func main() {
 		"remove win-win-ime from Windows login startup and exit, without starting monitoring")
 	prefixFlag := flag.String("prefix", "ctrl",
 		"modifier held with Left/Right Win to trigger the IME hotkey: shift, ctrl, or alt")
+	flag.BoolVar(&foreground, "foreground", false,
+		"keep running in this terminal instead of detaching into the background (implied by -debug)")
 	flag.Parse()
 
 	parsedPrefix, err := parseHotkeyPrefix(*prefixFlag)
@@ -320,18 +389,25 @@ func main() {
 	}
 
 	if *startup {
-		var startupArgs []string
-		flag.Visit(func(f *flag.Flag) {
-			if f.Name == "startup" || f.Name == "uninstall" {
-				return
-			}
-			startupArgs = append(startupArgs, fmt.Sprintf("-%s=%s", f.Name, f.Value.String()))
-		})
-		if err := registerStartup(startupArgs); err != nil {
+		if err := registerStartup(visitedFlagArgs("startup", "uninstall")); err != nil {
 			fmt.Fprintln(os.Stderr, "failed to register startup entry:", err)
 			os.Exit(1)
 		}
 		fmt.Println("win-win-ime: registered to run automatically at Windows login")
+	}
+
+	// -debug forces the foreground: a detached process has no console, so
+	// its per-key logs would go nowhere.
+	if !foreground && !debug && os.Getenv(detachedEnvVar) == "" {
+		pid, err := relaunchDetached(visitedFlagArgs("startup", "uninstall"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "failed to start in the background:", err)
+			os.Exit(1)
+		}
+		// /F is not optional: the detached copy owns no window or console
+		// for taskkill's graceful path to close.
+		fmt.Printf("win-win-ime: running in the background (pid %d); stop it with: taskkill /F /PID %d\n", pid, pid)
+		return
 	}
 
 	hInstance, _, _ := procGetModuleHandleW.Call(0)
@@ -352,6 +428,11 @@ func main() {
 	}
 	hookHandle = h
 	defer procUnhookWindowsHookEx.Call(hookHandle)
+
+	if err := initTray(hInstance); err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create the tray icon:", err)
+		os.Exit(1)
+	}
 
 	if debug {
 		fmt.Println("win-win-ime: monitoring keyboard globally. Press Ctrl+C in this window to stop.")

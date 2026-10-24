@@ -129,6 +129,28 @@ func hotkeyPrefixName(p hotkeyPrefix) string {
 	}
 }
 
+// hotkeyPrefixKeyName renders a hotkeyPrefix the way key names are spelled
+// in user-facing text (see formatKeyWithMods), as opposed to the lowercase
+// flag spelling hotkeyPrefixName returns.
+func hotkeyPrefixKeyName(p hotkeyPrefix) string {
+	switch p {
+	case prefixCtrl:
+		return "Ctrl"
+	case prefixAlt:
+		return "Alt"
+	default:
+		return "Shift"
+	}
+}
+
+// formatTrayTooltip renders the notification-area tooltip. It spells out
+// the whole hotkey because a background process has no other way to tell
+// the user which prefix it was started with.
+func formatTrayTooltip(p hotkeyPrefix) string {
+	key := hotkeyPrefixKeyName(p)
+	return fmt.Sprintf("win-win-ime: %s+LeftWin = IME OFF, %s+RightWin = IME ON", key, key)
+}
+
 // formatIMEActionLog renders the console line for an IME hotkey firing, or
 // "" for imeActionNone (nothing to print).
 func formatIMEActionLog(a imeAction) string {

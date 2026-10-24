@@ -144,6 +144,48 @@ func TestHotkeyPrefixName(t *testing.T) {
 	}
 }
 
+func TestHotkeyPrefixKeyName(t *testing.T) {
+	tests := []struct {
+		p    hotkeyPrefix
+		want string
+	}{
+		{prefixShift, "Shift"},
+		{prefixCtrl, "Ctrl"},
+		{prefixAlt, "Alt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := hotkeyPrefixKeyName(tt.p); got != tt.want {
+				t.Errorf("hotkeyPrefixKeyName(%v) = %q, want %q", tt.p, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFormatTrayTooltip(t *testing.T) {
+	tests := []struct {
+		name string
+		p    hotkeyPrefix
+		want string
+	}{
+		{"ctrl", prefixCtrl, "win-win-ime: Ctrl+LeftWin = IME OFF, Ctrl+RightWin = IME ON"},
+		{"shift", prefixShift, "win-win-ime: Shift+LeftWin = IME OFF, Shift+RightWin = IME ON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := formatTrayTooltip(tt.p)
+			if got != tt.want {
+				t.Errorf("formatTrayTooltip(%v) = %q, want %q", tt.p, got, tt.want)
+			}
+			// NOTIFYICONDATA.szTip holds 128 UTF-16 code units including
+			// the terminator, and Shell_NotifyIcon silently truncates.
+			if len(got) > 127 {
+				t.Errorf("formatTrayTooltip(%v) is %d chars, too long for szTip", tt.p, len(got))
+			}
+		})
+	}
+}
+
 func TestFormatIMEActionLog(t *testing.T) {
 	tests := []struct {
 		name string

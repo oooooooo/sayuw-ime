@@ -15,9 +15,16 @@ Windows 上でグローバルなキーボードフックを張り、`Ctrl + 左W
   他アプリ・OS には伝播しません（Windows キー単体によるスタートメニュー
   起動などの誤動作を防ぐため）。他アプリにも通常通り伝播させたい場合は
   `-pass-through` オプションを付けて起動してください。
+- 既定では起動するとバックグラウンドへ回り、起動元のターミナルを閉じても
+  常駐し続けます。ターミナルに繋いだまま動かしたいときは `-foreground` を
+  付けてください。
+- タスクトレイ(通知領域)にアイコンが常駐します。右クリックメニューから
+  `Show pressed keys`(押したキーの表示 = デバッグログの ON/OFF)と `Exit`
+  (終了)を選べます。
 - 既定では何もログ出力しません（Windows 起動時に常駐させる用途を想定した
   静音動作）。`-debug` を付けると、押したキー(`A`, `Ctrl+C`,
-  `Alt+Shift+F5` など)と IME ホットキーの発火をコンソールへログ出力します。
+  `Alt+Shift+F5` など)と IME ホットキーの発火をコンソールへログ出力します
+  (この場合はログの出力先が必要なのでバックグラウンドへは回りません)。
 - `-startup` オプションで、Windows ログイン時にこのツールが自動起動する
   ように登録できます。`-uninstall` オプションで登録を解除できます。
 - 実行ファイルにアイコンとバージョン情報(製品名 "Win-Win IME" など)を
@@ -93,10 +100,48 @@ Windows 側の PowerShell / コマンドプロンプトから:
 .\win-win-ime.exe
 ```
 
-既定では何もコンソール出力しません。`Ctrl + 左Win` / `Ctrl + 右Win` を
-押すと、フォーカスのあるウィンドウの日本語 IME が OFF / ON に切り替わります。
-終了するには、そのコンソールウィンドウで `Ctrl+C` を押すか、ウィンドウを
-閉じてください。
+起動すると自分自身をコンソールから切り離した状態で起動し直し、元のプロセスは
+すぐ終了します。そのため起動元のターミナル(PowerShell / WSL のシェルなど)を
+閉じても常駐し続けます。`Ctrl + 左Win` / `Ctrl + 右Win` を押すと、フォーカスの
+あるウィンドウの日本語 IME が OFF / ON に切り替わります。
+
+常駐中はタスクトレイ(通知領域)にアイコンが出ます。終了はトレイアイコンの
+右クリックメニューから `Exit` を選んでください。コマンドラインから終了する
+場合は、起動時に表示される PID を指定します:
+
+```powershell
+taskkill /F /PID 1234
+```
+
+バックグラウンドのプロセスはウィンドウもコンソールも持たないため、
+`taskkill` には `/F` が必須です。
+
+### タスクトレイのメニュー
+
+トレイアイコンを右クリックすると次の 2 つを選べます。
+
+- `Show pressed keys` — 押したキーのログ表示を ON / OFF します。ON にすると
+  コンソールウィンドウが開き、`A` / `Ctrl+C` / `Alt+Shift+F5` といった
+  押したキーと、IME ホットキーの発火(`[win-win-ime] IME OFF` /
+  `[win-win-ime] IME ON`)が出力されます。OFF にするとコンソールは閉じます
+  (メニューにはチェックマークで現在の状態が出ます)。
+  このコンソールは閉じると win-win-ime 本体も道連れに終了してしまうため、
+  ウィンドウの [×] ボタンは無効化してあります。表示を消すときはメニューから
+  OFF にしてください。
+- `Exit` — win-win-ime を終了します。
+
+`-debug` を付けて起動した場合は、最初からログ表示が ON の状態になります
+(出力先は起動元のターミナルです)。
+
+### オプション
+
+```powershell
+.\win-win-ime.exe -foreground
+```
+
+`-foreground` を付けると、バックグラウンドへ回らずそのターミナルに
+留まります。終了するには `Ctrl+C` を押すか、そのウィンドウを閉じてください
+(ウィンドウを閉じると一緒に終了します)。
 
 ```powershell
 .\win-win-ime.exe -debug
@@ -104,7 +149,8 @@ Windows 側の PowerShell / コマンドプロンプトから:
 
 `-debug` を付けると、押したキー(`A`, `Ctrl+C`, `Alt+Shift+F5` など)と
 `[win-win-ime] IME OFF` / `[win-win-ime] IME ON` のホットキー発火ログが
-コンソールに出力されます。
+コンソールに出力されます。ログの出力先が必要なので、`-debug` 指定時は
+`-foreground` と同じくバックグラウンドへは回りません。
 
 ```powershell
 .\win-win-ime.exe -pass-through
@@ -133,7 +179,7 @@ Windows\CurrentVersion\Run` にこの実行ファイルのパスを登録し(管
 実行してください。
 
 `-startup` と同時に指定した他のオプション(`-prefix` / `-pass-through` /
-`-debug`)も登録コマンドに引き継がれ、以降の自動起動時にも同じ設定で
+`-debug` / `-foreground`)も登録コマンドに引き継がれ、以降の自動起動時にも同じ設定で
 起動します。例えば `Shift` を使いたい場合は、次のように毎回セットで
 指定してください:
 
@@ -153,7 +199,8 @@ Windows\CurrentVersion\Run` にこの実行ファイルのパスを登録し(管
 `-uninstall` を付けて実行すると、`-startup` で登録したレジストリの値を
 削除して終了します(監視は開始しません)。未登録の場合は何もせず終了します。
 
-`-debug` / `-pass-through` / `-prefix` / `-startup` は組み合わせて指定できます
+`-debug` / `-pass-through` / `-prefix` / `-foreground` / `-startup` は
+組み合わせて指定できます
 (例: `.\win-win-ime.exe -startup -prefix shift -debug`)。`-uninstall` は他の
 オプションと組み合わせても常に削除のみ行って終了します。
 
@@ -175,6 +222,9 @@ Windows\CurrentVersion\Run` にこの実行ファイルのパスを登録し(管
   を使ってください。
 - `-startup` / `-uninstall` は現在のユーザーの `HKCU` レジストリのみを
   変更します。管理者権限は不要です。
+- トレイアイコンは、エクスプローラーが再起動しても自動的に出し直します
+  (`TaskbarCreated` ブロードキャストを拾っています)。Windows の設定で
+  通知領域のアイコンが隠れている場合は、タスクバーの「^」の中にあります。
 
 ## テスト
 
@@ -207,14 +257,26 @@ task clean    # 生成物の削除
   対して行う。`-startup` は `RegCreateKeyExW` / `RegSetValueExW` で
   `HKCU\...\Run` に自身の実行ファイルパスを書き込み(`registerStartup`)、
   `-uninstall` は `RegDeleteKeyValueW` でその値を削除する
-  (`unregisterStartup`)。外部依存なし（標準ライブラリのみ）。
-  `-pass-through` / `-debug` / `-prefix` / `-startup` / `-uninstall`
-  フラグは `flag` パッケージで処理。
+  (`unregisterStartup`)。既定のバックグラウンド常駐は `relaunchDetached`
+  が担当し、`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` で自分自身を
+  起動し直して親は即終了する(コンソールを共有したままだとターミナルを
+  閉じたときに一緒に殺されるため)。子は環境変数 `WIN_WIN_IME_DETACHED`
+  で自分が起動し直された側だと判断する。外部依存なし（標準ライブラリのみ）。
+  `-pass-through` / `-debug` / `-prefix` / `-foreground` / `-startup` /
+  `-uninstall` フラグは `flag` パッケージで処理。
+- `tray.go`: `//go:build windows` タグ付き。通知領域アイコン
+  (`Shell_NotifyIconW`)と、その右クリックメニュー(`TrackPopupMenu`)を
+  担当する。メッセージ受け取り用に非表示ウィンドウを 1 つ作る
+  (`Shell_NotifyIcon` も `TrackPopupMenu` も HWND を要求するため)。
+  `Show pressed keys` を ON にしたときは `AllocConsole` + `CONOUT$` で
+  コンソールを用意して `os.Stdout` を差し替える(バックグラウンドの
+  プロセスには出力先が無いため)。エクスプローラー再起動時の
+  `TaskbarCreated` ブロードキャストを受けてアイコンを再登録する。
 - `win-win-ime.go`: OS 非依存の純粋ロジック（キー名の lParam 組み立て、
   修飾キー付き文字列のフォーマット、IME ホットキー判定 `imeHotkeyAction`
   とログ整形 `formatIMEActionLog`、`-prefix` の値をパースする
-  `parseHotkeyPrefix`、VK コード定数）。ここだけは Linux/macOS
-  でもテスト・実行できる。
+  `parseHotkeyPrefix`、トレイのツールチップ文字列 `formatTrayTooltip`、
+  VK コード定数）。ここだけは Linux/macOS でもテスト・実行できる。
 - `winres/winres.json` + `winres/icon-*.png`: [go-winres](https://github.com/tc-hib/go-winres)
   用の設定とアイコン画像(Windows ロゴを英字の "A" と「あ」で分けた、IME
   切り替えを表すデザイン。背景は透過済み)。`task winres` が読み込み、
