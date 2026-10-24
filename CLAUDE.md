@@ -51,6 +51,7 @@ task           # fmt -> vet -> test -> build, in that order
 task build     # cross-compile win-win-ime.exe (GOOS=windows GOARCH=amd64); depends on winres
 task winres    # regenerate rsrc_windows_amd64.syso (icon + version info) from winres/, via go-winres
 task install   # build, then copy the exe to %LOCALAPPDATA%\win-win-ime (see below)
+task start     # (re)start that installed exe; flags after --, e.g. task start -- -debug
 task test      # go test ./... (only exercises the OS-independent logic)
 task vet       # go vet ./... under GOOS=windows (the only supported target)
 task fmt       # gofmt -w .

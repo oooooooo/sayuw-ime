@@ -264,6 +264,7 @@ task test     # go test ./...
 task winres   # winres/ からアイコン・バージョン情報の .syso を生成(build の依存タスク)
 task build    # win-win-ime.exe の生成
 task install  # build のうえ %LOCALAPPDATA%\win-win-ime へコピー(-startup 前提)
+task start    # install したものを(再)起動。フラグは -- の後に: task start -- -debug
 task clean    # 生成物の削除
 ```
 
