@@ -611,6 +611,26 @@ func unmarshalSettings(text string) (settings, error) {
 	return s, nil
 }
 
+// flagValue is one command-line flag the user explicitly passed.
+type flagValue struct{ Name, Value string }
+
+// resolveSettings applies this run's explicitly passed flags on top of the
+// saved settings and validates the result as a whole: each flag can be
+// valid alone and still clash with a saved value (e.g. -prefix alt with a
+// saved Right Alt key).
+func resolveSettings(saved settings, flags []flagValue) (settings, error) {
+	s := saved
+	for _, f := range flags {
+		if err := s.applyFlag(f.Name, f.Value); err != nil {
+			return saved, err
+		}
+	}
+	if err := s.Bindings.validate(); err != nil {
+		return saved, err
+	}
+	return s, nil
+}
+
 // maxRunCommandLen is the documented limit on a Run registry value's
 // command line; Windows silently skips longer ones at login.
 const maxRunCommandLen = 260

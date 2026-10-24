@@ -16,6 +16,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"syscall"
@@ -29,6 +30,10 @@ const (
 	gwHwndNext    = 2
 	smCXMenuCheck = 71
 	pmRemove      = 1
+	smCXVScroll   = 2
+	cbGetCount    = 0x0146
+	cbGetLBText   = 0x0148
+	cbGetLBTextLn = 0x0149
 	grGDIObjects  = 0
 	grUserObjects = 1
 )
@@ -83,6 +88,52 @@ func TestSmokeSettingsWindow(t *testing.T) {
 		saveScreenshot(t, settingsWindow, "settings-"+lang.name+".png")
 		procDestroyWindow.Call(settingsWindow)
 		pumpPending()
+	}
+}
+
+// TestSmokeSettingsWindowRoundTrip shows non-default settings in the
+// window and reads them back the way OK does, in both languages: a control
+// shown or read under the wrong ID, a combo box index off by one, or a
+// rule list mangled by the edit control would all come back different.
+// It saves nothing.
+func TestSmokeSettingsWindowRoundTrip(t *testing.T) {
+	smokeSetup(t)
+	// Two cases, because a control settingsFromWindow forgot to read comes
+	// back as the zero value: each field must differ from its zero value
+	// in one case, and from its default in one case.
+	cases := []settings{{
+		Bindings: bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRControl},
+		AutoOff:  false,
+		Rules: autoOffRules{
+			Terminals:   []string{},
+			AddressBars: []addressBarRule{{"msedge.exe", "アドレスと検索バー"}, {"chrome.exe", "a: b"}},
+		},
+	}, {
+		Bindings: bindings{Prefix: prefixCtrl, OffKey: vkRWin, OnKey: vkLWin},
+		AutoOff:  true,
+		Rules: autoOffRules{
+			Terminals:   []string{"mintty.exe", "WindowsTerminal.exe"},
+			AddressBars: []addressBarRule{},
+		},
+	}}
+	for i, want := range cases {
+		for _, text := range []uiText{uiTextJA, uiTextEN} {
+			ui = text
+			applySettings(want)
+			if err := createSettingsWindow(); err != nil {
+				t.Fatal(err)
+			}
+			pumpPending()
+			got, err := settingsFromWindow(settingsWindow)
+			procDestroyWindow.Call(settingsWindow)
+			pumpPending()
+			if err != nil {
+				t.Fatalf("case %d (%s): settingsFromWindow: %v", i, text.MenuExit, err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("case %d (%s): read back %+v, want %+v", i, text.MenuExit, got, want)
+			}
+		}
 	}
 }
 
@@ -190,15 +241,19 @@ func pumpPending() {
 	}
 }
 
-// checkLabelsFit fails for any static text, button, check box or radio
-// button whose text is wider than the control, i.e. would be clipped —
-// the layout bug that showed up whenever a label changed in either
-// language.
+// checkLabelsFit fails for any static text, button, check box, radio
+// button or combo box item whose text is wider than its control, i.e.
+// would be clipped — the layout bug that showed up whenever a label
+// changed in either language.
 func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
 	t.Helper()
 	check, _, _ := procGetSystemMetrics.Call(smCXMenuCheck)
 	for ctl, _, _ := procGetWindow.Call(parent, gwChild); ctl != 0; ctl, _, _ = procGetWindow.Call(ctl, gwHwndNext) {
 		class := windowClassName(ctl)
+		if class == "ComboBox" {
+			checkComboItemsFit(t, lang, ctl)
+			continue
+		}
 		text := windowText(ctl)
 		if text == "" || (class != "Static" && class != "Button") {
 			continue
@@ -217,6 +272,24 @@ func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
 			if w := textWidth(ctl, line); w > available {
 				t.Errorf("%s: %s %q is %dpx wide but only %dpx fit", lang, class, line, w, available)
 			}
+		}
+	}
+}
+
+func checkComboItemsFit(t *testing.T, lang string, combo uintptr) {
+	t.Helper()
+	var r rect
+	procGetClientRect.Call(combo, uintptr(unsafe.Pointer(&r)))
+	arrow, _, _ := procGetSystemMetrics.Call(smCXVScroll)
+	available := int(r.Right-r.Left) - int(arrow) - dpiScale(6)
+	n, _, _ := procSendMessageW.Call(combo, cbGetCount, 0, 0)
+	for i := range n {
+		size, _, _ := procSendMessageW.Call(combo, cbGetLBTextLn, i, 0)
+		buf := make([]uint16, size+1)
+		procSendMessageW.Call(combo, cbGetLBText, i, uintptr(unsafe.Pointer(&buf[0])))
+		item := syscall.UTF16ToString(buf)
+		if w := textWidth(combo, item); w > available {
+			t.Errorf("%s: combo item %q is %dpx wide but only %dpx fit", lang, item, w, available)
 		}
 	}
 }

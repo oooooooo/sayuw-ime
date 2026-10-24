@@ -377,23 +377,8 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 // configurations alike; on any failure the window stays open, so the
 // user's input isn't lost along with the error.
 func saveSettingsFromWindow(hwnd uintptr) bool {
-	s := currentSettings()
-	for _, r := range prefixRadios {
-		if isChecked(hwnd, r.id) {
-			s.Bindings.Prefix = r.prefix
-		}
-	}
-	s.Bindings.OffKey = selectedKey(hwnd, idOffKey)
-	s.Bindings.OnKey = selectedKey(hwnd, idOnKey)
-	s.AutoOff = isChecked(hwnd, idAutoOff)
-	s.Rules.Terminals = parseTerminals(getText(hwnd, idTerminals))
-	bars, err := parseAddressBars(getText(hwnd, idAddressBars))
+	s, err := settingsFromWindow(hwnd)
 	if err != nil {
-		showError(hwnd, localizeError(err, ui))
-		return false
-	}
-	s.Rules.AddressBars = bars
-	if err := s.Bindings.validate(); err != nil {
 		showError(hwnd, localizeError(err, ui))
 		return false
 	}
@@ -422,6 +407,29 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 		return false
 	}
 	return true
+}
+
+// settingsFromWindow reads every setting the window shows, validated. It
+// starts from the zero value rather than the running settings, so a
+// control it forgot to read shows up as a wrong value in the smoke test
+// instead of silently keeping the old one.
+func settingsFromWindow(hwnd uintptr) (settings, error) {
+	var s settings
+	for _, r := range prefixRadios {
+		if isChecked(hwnd, r.id) {
+			s.Bindings.Prefix = r.prefix
+		}
+	}
+	s.Bindings.OffKey = selectedKey(hwnd, idOffKey)
+	s.Bindings.OnKey = selectedKey(hwnd, idOnKey)
+	s.AutoOff = isChecked(hwnd, idAutoOff)
+	s.Rules.Terminals = parseTerminals(getText(hwnd, idTerminals))
+	bars, err := parseAddressBars(getText(hwnd, idAddressBars))
+	if err != nil {
+		return s, err
+	}
+	s.Rules.AddressBars = bars
+	return s, s.Bindings.validate()
 }
 
 func showError(owner uintptr, msg string) {

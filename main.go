@@ -158,18 +158,13 @@ func main() {
 		"keep running attached to this terminal instead of in the background (implied by -debug)")
 	flag.Parse()
 
-	s := loadSettings()
-	var flagErr error
+	var passed []flagValue
 	flag.Visit(func(f *flag.Flag) {
-		if err := s.applyFlag(f.Name, f.Value.String()); err != nil && flagErr == nil {
-			flagErr = err
-		}
+		passed = append(passed, flagValue{f.Name, f.Value.String()})
 	})
-	if flagErr == nil {
-		flagErr = s.Bindings.validate()
-	}
-	if flagErr != nil {
-		fmt.Fprintln(os.Stderr, "sayuw-ime:", flagErr)
+	s, err := resolveSettings(loadSettings(), passed)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "sayuw-ime:", err)
 		os.Exit(2)
 	}
 	applySettings(s)

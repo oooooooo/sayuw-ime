@@ -578,3 +578,42 @@ func TestUnmarshalSettingsFallsBack(t *testing.T) {
 		t.Error("unmarshalSettings(\"not json\") succeeded, want error")
 	}
 }
+
+func TestResolveSettings(t *testing.T) {
+	saved := defaultSettings()
+	saved.Bindings = bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRMenu}
+	saved.AutoOff = true
+	saved.Rules.Terminals = []string{"mintty.exe"}
+
+	t.Run("no flags keep the saved settings", func(t *testing.T) {
+		got, err := resolveSettings(saved, nil)
+		if err != nil || !reflect.DeepEqual(got, saved) {
+			t.Errorf("resolveSettings(saved, nil) = %+v, %v; want saved", got, err)
+		}
+	})
+	t.Run("a flag overrides only its own setting", func(t *testing.T) {
+		got, err := resolveSettings(saved, []flagValue{{"auto-off", "false"}, {"debug", "true"}})
+		want := saved
+		want.AutoOff = false
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("resolveSettings() = %+v, %v; want %+v", got, err, want)
+		}
+		if !saved.AutoOff {
+			t.Error("resolveSettings modified the saved settings it was given")
+		}
+	})
+	t.Run("a flag valid alone can clash with a saved value", func(t *testing.T) {
+		// -prefix alt with the saved Left/Right Alt keys.
+		if _, err := resolveSettings(saved, []flagValue{{"prefix", "alt"}}); err == nil {
+			t.Error("resolveSettings(-prefix alt over Alt keys) succeeded, want error")
+		}
+	})
+	t.Run("flags fixing each other's clash are fine together", func(t *testing.T) {
+		got, err := resolveSettings(saved, []flagValue{{"prefix", "alt"}, {"off-key", "lwin"}, {"on-key", "rwin"}})
+		want := saved
+		want.Bindings = bindings{Prefix: prefixAlt, OffKey: vkLWin, OnKey: vkRWin}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("resolveSettings() = %+v, %v; want %+v", got, err, want)
+		}
+	})
+}
