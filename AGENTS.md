@@ -17,13 +17,14 @@ built and tested from Linux/WSL but only runs on Windows.
 
 By default the hook swallows the hotkey's key events (so Windows doesn't
 also open the Start menu), prints nothing, and detaches into the
-background — it's meant to run silently, e.g. launched at login via
-`-startup` (undo with `-uninstall`). The
-`-pass-through` flag lets the hotkey's key events propagate normally
-instead of being swallowed, and `-debug` turns on console logging of every
-key press (`A`, `Ctrl+C`, `Alt+Shift+F5`, ...) plus each IME hotkey firing —
-this per-key logging was the tool's original purpose before it narrowed to
-the IME hotkey, and now exists mainly for debugging. `-foreground` (implied
+background — it's meant to run silently, e.g. launched at login (the
+settings window's login checkbox, or `-startup`; undo with the checkbox or
+`-uninstall`). The `-pass-through` flag lets the hotkey's key events
+propagate normally instead of being swallowed, and `-debug` logs every key
+press (`A`, `Ctrl+C`, `Alt+Shift+F5`, ...), each IME hotkey firing, and
+each focus change to the launching terminal — this per-key logging was the
+tool's original purpose before it narrowed to the IME hotkey, and now
+exists mainly for debugging. `-foreground` (implied
 by `-debug`, which needs a console to log to) keeps the hook in the
 launching terminal instead of detaching.
 
@@ -46,9 +47,10 @@ when registered via `-startup` — but only if the registered exe lives on a
 native Windows path (e.g. under `/mnt/c/...`). `registerStartup` writes
 whatever path `os.Executable()` returns, and if that's a WSL-filesystem
 path, Windows treats it as a network location and Settings falls back to
-showing "レジストリの場所: ..." regardless of the embedded resources. Always
-run `-startup` from an exe copied to `/mnt/c/...`, not the WSL build
-directory — `task install` does this copy for you.
+showing "レジストリの場所: ..." regardless of the embedded resources. The
+settings window's login checkbox registers the running exe the same way,
+so always register from an exe copied to `/mnt/c/...`, not the WSL build
+directory — `task install` does this copy, and `task start` runs it.
 
 ## Commands
 
@@ -71,8 +73,9 @@ task clean     # remove sayuw-ime.exe
 Windows user's profile dir rather than hardcoding a username — `$USER`/
 `$HOME` are the WSL-side identity, not the Windows one, and can differ.
 It also runs `taskkill.exe /F` on any running copy first, since Windows
-won't let `cp` overwrite a running exe; it doesn't restart it, because the
-flags the stopped copy was running with aren't known to the task.
+won't let `cp` overwrite a running exe; it doesn't restart it — that's
+`task start` (which also stops any running copy first, so a restart never
+leaves two hooks acting on every hotkey).
 
 `task build`/`task winres` require the [go-winres](https://github.com/tc-hib/go-winres)
 CLI (`go install github.com/tc-hib/go-winres@latest`) on PATH; it's a
@@ -89,7 +92,8 @@ The module is deliberately split across a build-tag boundary so most of the
 logic can be tested without a Windows host:
 
 - **`main.go`** (`//go:build windows`) — the hook and the process
-  lifecycle; `tray.go` holds the rest of the Win32 surface. Loads
+  lifecycle; the other build-tagged files below hold the rest of the
+  Win32 surface (tray, windows, focus watching, settings). Loads
   `user32.dll` / `kernel32.dll` / `imm32.dll` / `advapi32.dll` via
   `syscall.NewLazyDLL` (no cgo, no external deps), installs the
   `WH_KEYBOARD_LL` hook with `SetWindowsHookExW`, and runs the blocking
@@ -131,9 +135,9 @@ logic can be tested without a Windows host:
     console, so `taskkill` needs `/F` to stop it.
   - The `-pass-through` / `-debug` / `-prefix` / `-auto-off` / `-foreground` /
     `-startup` / `-uninstall`
-    flags (`debug` gates every `fmt.Println` call — the tool is silent by
-    default, and also forces the foreground since a detached process has
-    nowhere to print; `-prefix` / `-auto-off` only override the saved
+    flags (`debug` sends `logLine` output to stdout — the tool is silent
+    by default — and also forces the foreground since a detached process
+    has nowhere to print; `-prefix` / `-auto-off` only override the saved
     settings, see above; `-pass-through` is deliberately not a setting —
     it only matters alongside another tool hooking the same keys, so it
     stays a flag) and the keydown/keyup
@@ -148,7 +152,7 @@ logic can be tested without a Windows host:
   (`TrackPopupMenu`), plus the hidden window (`trayWndProc`) both of those
   need in order to receive messages; its messages arrive through the same
   `GetMessageW` loop in `main.go`. Menu commands come back as `WM_COMMAND`
-  with `menuIDDebug`/`menuIDExit`. Points worth knowing:
+  with `menuIDSettings`/`menuIDDebug`/`menuIDExit`. Points worth knowing:
   - `menuIDDebug` calls `toggleLogWindow` (see `logwindow.go`); the
     menu item's check mark reflects whether the log window is open.
   - `TaskbarCreated` (a registered broadcast message) is handled because
@@ -177,19 +181,21 @@ logic can be tested without a Windows host:
   it's open; `logging()` (`debug || logWindow != 0`) is what callers check
   before doing work only a log needs. It replaced an `AllocConsole`
   console because closing a console kills every process attached to it,
-  i.e. the hook — and with Windows Terminal as the default console host,
-  stripping `SC_CLOSE` from it didn't reliably prevent that (the allocated
-  console also came up hidden after a `HideWindow` launch). Closing the log
+  i.e. the hook. Stripping `SC_CLOSE` was the old guard, but a code review
+  pointed out it may not reach the real close button when Windows Terminal
+  is the default console host, and in practice the console never showed
+  up at all (a `HideWindow` launch was the suspected cause). Closing the log
   window (`WM_DESTROY` zeroes `logWindow`) just turns logging off. Like
   everything else it runs on the message-loop thread, so no locking.
 - **`focus.go`** (`//go:build windows`) — a `SetWinEventHook`
   (`EVENT_OBJECT_FOCUS`, out-of-context, so it is delivered through the
   same `GetMessageW` loop) that turns the IME off (via `setIMEOpenStatus`)
   whenever focus enters a field `shouldForceIMEOff` matches, unless
-  `-auto-off=false`. For Chrome's address bar it does this on every
-  matching focus event rather than only on a change, because in the
-  -debug log Chrome reported focus entering its address bar but nothing
-  when focus left it for page content. For Windows Terminal it only fires
+  auto-off is turned off (settings window, or `-auto-off=false`). For
+  Chrome's address bar it does this on every matching focus event rather
+  than only on a change, because in the -debug log Chrome reported focus
+  entering its address bar but nothing when focus left it for page
+  content. For Windows Terminal it only fires
   when focus arrives from another exe (`lastFocusExe`): firing on every
   Windows Terminal focus event turned the IME off in the middle of typing
   Japanese, making the text being composed vanish. Focus events whose
@@ -226,9 +232,13 @@ logic can be tested without a Windows host:
     (`vkControl`, `vkShift`, `vkMenu`, `vkLWin`, `vkRWin`) live here too
     since they're plain numeric constants, not Win32 calls.
   - `shouldForceIMEOff` / `focusNeedsAccessible` hold the IME auto-off
-    rules (all of Windows Terminal; Chrome only when the focused element
-    is `ROLE_SYSTEM_TEXT` named one of `chromeAddressBarNames`, which is
-    localized and so lists one name per Chrome UI language).
+    rules (Windows Terminal when focus arrives from another exe; Chrome
+    only when the focused element is `ROLE_SYSTEM_TEXT` named one of
+    `chromeAddressBarNames`, which is localized and so lists one name per
+    Chrome UI language), and `formatFocusLog` renders the `[focus]` log
+    line.
+  - `settings` / `defaultSettings` / `settings.applyFlag`: the saved
+    options and the one-run flag overrides applied on top of them.
 - **`sayuw-ime_test.go`** — tests for the above; this is what
   `task test` actually runs since `main.go` is excluded on non-Windows
   hosts.
@@ -244,4 +254,4 @@ logic can be tested without a Windows host:
 
 When adding new Win32-touching behavior, prefer extracting any pure
 computation (formatting, bit-packing, lookups) into `sayuw-ime.go` so it
-stays testable from Linux/WSL rather than growing `main.go`/`tray.go`.
+stays testable from Linux/WSL rather than growing the build-tagged files.
