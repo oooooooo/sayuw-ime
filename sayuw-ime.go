@@ -354,6 +354,12 @@ func formatTrayTooltip(b bindings, t uiText) string {
 	return fmt.Sprintf(t.TooltipFormat, formatHotkey(b.Prefix, b.OffKey, t), formatHotkey(b.Prefix, b.OnKey, t))
 }
 
+// formatWindowTitle puts the version into a window title, so a user can
+// tell which build is running without going to the exe's properties.
+func formatWindowTitle(format string) string {
+	return fmt.Sprintf(format, version)
+}
+
 // imeResult is what became of a request to open or close the IME.
 type imeResult int
 

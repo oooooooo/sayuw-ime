@@ -140,7 +140,7 @@ func openLogWindow() error {
 		logWindowClassRegistered = true
 	}
 
-	title := utf16Ptr(ui.LogTitle)
+	title := utf16Ptr(formatWindowTitle(ui.LogTitleFormat))
 
 	x, y := cwUseDefault, cwUseDefault
 	if offscreenWindows {
