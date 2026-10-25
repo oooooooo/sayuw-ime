@@ -20,7 +20,7 @@ OFF にするのはフォーカスが移った瞬間だけなので、そのあ�
 
 - Windows 10/11 (amd64。Intel / AMD の 64 ビット PC)
 - WSL(ビルドとインストールは WSL から行います)
-- WSL の中に、Go 1.26.2 以降、[Task](https://taskfile.dev/)、[go-winres](https://github.com/tc-hib/go-winres)
+- WSL の中に、Go 1.27.3 以降、[Task](https://taskfile.dev/)、[go-winres](https://github.com/tc-hib/go-winres)
 
 go-winres は次のコマンドで入ります。
 入る場所(`$(go env GOPATH)/bin`)に PATH が通っていないと `task deploy` が失敗するので、通しておいてください。

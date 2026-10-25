@@ -756,12 +756,11 @@ func installedExeDir(exePath, localAppData string) (string, bool) {
 		return "", false
 	}
 
-	i := strings.LastIndexByte(exePath, '\\')
-	if i < 0 {
+	dir, _, found := strings.CutLast(exePath, `\`)
+	if !found {
 		return "", false
 	}
 
-	dir := exePath[:i]
 	if !strings.EqualFold(dir, local+`\`+installDirName) {
 		return "", false
 	}
