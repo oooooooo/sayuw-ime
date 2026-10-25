@@ -82,6 +82,7 @@ task start     # コピーした exe を(起動し直して)起動。引数は -
 | `settingswindow.go` | 設定画面 |
 | `tray.go` | トレイアイコン、メニュー、バルーン、メッセージ用の非表示のウィンドウ |
 | `logwindow.go` | 押したキーのログ画面と `logLine` |
+| `uninstall.go` | 設定画面の `アンインストール...`(自動起動の登録、設定、インストール先のフォルダーの削除) |
 | `ui_text.go` | GUI の文言(日本語と英語) |
 | `sayuw-ime.go` | OS に依存しないロジック(ホットキーの状態機械、ルール、設定) |
 | `sayuw-ime_test.go` | `task test` のテスト |

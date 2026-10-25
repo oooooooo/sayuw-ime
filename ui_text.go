@@ -25,6 +25,13 @@ type uiText struct {
 	AutoOff, Terminals, Startup, OK, Cancel                    string
 	AddressBars, AddressBarsHint, ShowKeys                     string
 
+	// Uninstall is the settings window's button. UninstallConfirmFormat
+	// takes the folder it deletes, UninstallKeepExeFormat the exe it
+	// leaves (see installedExeDir), and UninstallDeleteFailed the folder
+	// and the error.
+	Uninstall, UninstallConfirmFormat, UninstallKeepExeFormat string
+	UninstallDeleteFailed                                     string
+
 	// ElevatedTitle / ElevatedFormat (which takes the exe name, or
 	// ElevatedSomeApp when it's unknown) warn about apps sayuw-ime can't
 	// reach.
@@ -33,6 +40,7 @@ type uiText struct {
 	// The rest take the underlying error, or what the matching error type
 	// in localizeError carries.
 	OpenSettingsFailed, SaveFailed, StartupUpdateFailed           string
+	UninstallFailed                                               string
 	SameKey, PrefixConflict, BadAddressBarRule, RunCommandTooLong string
 }
 
@@ -64,6 +72,15 @@ var uiTextEN = uiText{
 	OK:                  "OK",
 	Cancel:              "Cancel",
 
+	Uninstall: "Uninstall...",
+	UninstallConfirmFormat: "Uninstall sayuw-ime?\n\n" +
+		"This removes Windows login startup and the settings (HKCU\\Software\\sayuw-ime), " +
+		"quits sayuw-ime, and then deletes %s.",
+	UninstallKeepExeFormat: "Uninstall sayuw-ime?\n\n" +
+		"This removes Windows login startup and the settings (HKCU\\Software\\sayuw-ime) and quits sayuw-ime. " +
+		"The exe (%s) is not in %%LOCALAPPDATA%%\\sayuw-ime, so it isn't deleted.",
+	UninstallDeleteFailed: "Failed to start deleting %s; delete it yourself after sayuw-ime quits: %v",
+
 	ElevatedTitle: "sayuw-ime can't control this app",
 	ElevatedFormat: "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. " +
 		"To use them there, run sayuw-ime as administrator from a folder only administrators can write to " +
@@ -73,6 +90,7 @@ var uiTextEN = uiText{
 	OpenSettingsFailed:  "Failed to open the settings window: %v",
 	SaveFailed:          "Failed to save the settings: %v",
 	StartupUpdateFailed: "The settings were saved, but updating Windows login startup failed: %v",
+	UninstallFailed:     "Failed to uninstall: %v",
 	SameKey:             "The IME OFF and IME ON keys must be different.",
 	PrefixConflict:      "%s can't be combined with the %s modifier.",
 	BadAddressBarRule:   `The address bar rule %q must look like "chrome.exe: Address and search bar".`,
@@ -107,6 +125,15 @@ var uiTextJA = uiText{
 	OK:                  "OK",
 	Cancel:              "キャンセル",
 
+	Uninstall: "アンインストール...",
+	UninstallConfirmFormat: "sayuw-ime をアンインストールしますか?\n\n" +
+		"Windows へのログイン時の起動の登録と、設定(HKCU\\Software\\sayuw-ime)を削除して、sayuw-ime を終了します。" +
+		"終了したあと、%s を削除します。",
+	UninstallKeepExeFormat: "sayuw-ime をアンインストールしますか?\n\n" +
+		"Windows へのログイン時の起動の登録と、設定(HKCU\\Software\\sayuw-ime)を削除して、sayuw-ime を終了します。" +
+		"exe(%s)は %%LOCALAPPDATA%%\\sayuw-ime の外にあるので、削除しません。",
+	UninstallDeleteFailed: "%s の削除を始められませんでした。sayuw-ime が終了したあとで、手で削除してください: %v",
+
 	ElevatedTitle: "sayuw-ime はこのアプリを操作できません",
 	ElevatedFormat: "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。" +
 		"使うには、管理者だけが書き込めるフォルダーに置いた sayuw-ime を管理者権限で起動してください(README 参照)。",
@@ -115,6 +142,7 @@ var uiTextJA = uiText{
 	OpenSettingsFailed:  "設定画面を開けませんでした: %v",
 	SaveFailed:          "設定を保存できませんでした: %v",
 	StartupUpdateFailed: "設定は保存しましたが、Windows へのログイン時の起動の設定を変更できませんでした: %v",
+	UninstallFailed:     "アンインストールできませんでした: %v",
 	SameKey:             "IME オフと IME オンには、別のキーを選んでください。",
 	PrefixConflict:      "%s は修飾キー %s と組み合わせられません。",
 	BadAddressBarRule:   "アドレスバーの行 %q は「chrome.exe: アドレス検索バー」の形式で書いてください。",

@@ -566,6 +566,44 @@ func TestRunCommand(t *testing.T) {
 	}
 }
 
+func TestInstalledExeDir(t *testing.T) {
+	const local = `C:\Users\あ\AppData\Local`
+
+	tests := []struct {
+		exePath, localAppData string
+		wantDir               string
+		wantOK                bool
+	}{
+		{local + `\sayuw-ime\sayuw-ime.exe`, local, local + `\sayuw-ime`, true},
+		// Windows paths are case-insensitive, and %LOCALAPPDATA% may end in
+		// a separator.
+		{`c:\users\あ\appdata\local\SAYUW-IME\sayuw-ime.exe`, local + `\`, `c:\users\あ\appdata\local\SAYUW-IME`, true},
+		// A build run from anywhere else (e.g. the WSL checkout) must not
+		// get its folder deleted.
+		{`\\wsl.localhost\Ubuntu\home\u\sayuw-ime\sayuw-ime.exe`, local, "", false},
+		{local + `\sayuw-ime\sub\sayuw-ime.exe`, local, "", false},
+		{local + `\sayuw-ime.exe`, local, "", false},
+		{local + `\sayuw-ime\sayuw-ime.exe`, "", "", false},
+	}
+	for _, tt := range tests {
+		dir, ok := installedExeDir(tt.exePath, tt.localAppData)
+		if dir != tt.wantDir || ok != tt.wantOK {
+			t.Errorf("installedExeDir(%q, %q) = %q, %v, want %q, %v",
+				tt.exePath, tt.localAppData, dir, ok, tt.wantDir, tt.wantOK)
+		}
+	}
+}
+
+func TestUninstallCleanupScript(t *testing.T) {
+	got := uninstallCleanupScript(1234, `C:\Users\O'Brien\AppData\Local\sayuw-ime`)
+	want := `Wait-Process -Id 1234 -Timeout 60 -ErrorAction SilentlyContinue; ` +
+		`Remove-Item -LiteralPath 'C:\Users\O''Brien\AppData\Local\sayuw-ime' -Recurse -Force`
+
+	if got != want {
+		t.Errorf("uninstallCleanupScript() =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestSettingsRoundTrip(t *testing.T) {
 	s := defaultSettings()
 	s.Bindings = bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRMenu}
