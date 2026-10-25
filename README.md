@@ -174,3 +174,7 @@ sayuw-ime が動いていなければ、1 行目のエラーは無視してか�
 ## 開発
 
 開発の手順は [docs/development.md](docs/development.md) を参照してください。
+
+## ライセンス
+
+[MIT](LICENSE)
