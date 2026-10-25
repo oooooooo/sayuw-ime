@@ -5,10 +5,11 @@ vars:
 
 tasks:
   default:
-    desc: Run fmt, vet, test, and build
+    desc: Run fmt, vet, lint, test, and build
     cmds:
       - task: fmt
       - task: vet
+      - task: lint
       - task: test
       - task: build
 
@@ -111,6 +112,16 @@ tasks:
       # OS-owned, non-GC pointer delivered synchronously) via
       # unsafe.Pointer, which is safe but trips vet's default heuristic.
       - go vet -unsafeptr=false ./...
+
+  lint:
+    desc: Run golangci-lint (every linter, see .golangci.yml) on the Windows build
+    env:
+      # Most files are Windows-only; linting another GOOS would skip them
+      # and report their helpers as unused.
+      GOOS: windows
+      GOARCH: amd64
+    cmds:
+      - golangci-lint run ./...
 
   fmt:
     desc: Format all Go source files

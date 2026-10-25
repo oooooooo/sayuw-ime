@@ -185,8 +185,9 @@ sayuw-ime が動いていなければ、1 行目のエラーは無視してか�
 ## 開発
 
 ```sh
-task          # fmt -> vet -> test -> build
+task          # fmt -> vet -> lint -> test -> build
 task test     # OS に依存しないロジックのテスト(Linux でも実行できる)
+task lint     # golangci-lint(すべての linter を有効にした設定。.golangci.yml)
 task smoke    # Windows 上でのテスト(WSL から実行。画面の外でウィンドウを開き、画像を smoke-out/ に保存)
 task build    # sayuw-ime.exe を生成する
 task clean    # 生成物を削除する

@@ -5,6 +5,7 @@
 // warns about apps running as administrator, and while logging (see
 // logging) logs every focus change, since what Windows reports for a given
 // field can only be observed on a real desktop.
+
 package main
 
 import (
@@ -60,7 +61,7 @@ var (
 	procSetWinEventHook            = user32.NewProc("SetWinEventHook")
 	procGetAncestor                = user32.NewProc("GetAncestor")
 	procGetClassNameW              = user32.NewProc("GetClassNameW")
-	procGetWindowThreadProcessId   = user32.NewProc("GetWindowThreadProcessId")
+	procGetWindowThreadProcessID   = user32.NewProc("GetWindowThreadProcessId")
 	procOpenProcess                = kernel32.NewProc("OpenProcess")
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 	procCloseHandle                = kernel32.NewProc("CloseHandle")
@@ -108,6 +109,7 @@ func initFocusWatch() error {
 	// was already in front (e.g. the terminal sayuw-ime was started from).
 	self, _, _ := procGetCurrentProcess.Call()
 	selfElevated = processElevated(self)
+
 	if fg, _, _ := procGetForegroundWindow.Call(); fg != 0 {
 		lastFocusExe = windowProcessName(fg)
 		lastFocusPID = windowPID(fg)
@@ -136,13 +138,15 @@ func initFocusWatch() error {
 	if h == 0 {
 		return fmt.Errorf("SetWinEventHook: %w", err)
 	}
+
 	return nil
 }
 
-func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTime uintptr) uintptr {
+func focusEventProc(_, _, hwnd, idObject, idChild, _, _ uintptr) uintptr {
 	if hwnd == 0 {
 		return 0
 	}
+
 	focusGen++
 	gen := focusGen
 	exe := windowProcessName(hwnd)
@@ -151,14 +155,18 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 	// Querying MSAA makes Chromium build its accessibility tree, which
 	// costs it CPU and memory, so outside of logging it is done only where
 	// an address-bar rule actually needs the role and name.
-	var role uint32
-	var name string
+	var (
+		role uint32
+		name string
+	)
 	if logging() || (autoOff && rules.focusNeedsAccessible(exe, class)) {
 		role, name = accessibleRoleAndName(hwnd, idObject, idChild)
 	}
+
 	if logging() {
 		logLine(formatFocusLog(exe, class, roleText(role), name))
 	}
+
 	if gen != focusGen {
 		return 0 // a newer focus event was handled during the MSAA calls
 	}
@@ -178,8 +186,10 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 	if exe != "" {
 		lastFocusExe = exe
 	}
+
 	if pid := windowPID(hwnd); pid != lastFocusPID {
 		lastFocusPID = pid
+
 		warnIfElevated(hwnd, exe)
 	}
 
@@ -189,6 +199,7 @@ func focusEventProc(hook, event, hwnd, idObject, idChild, idEventThread, eventTi
 			logLine(formatIMEActionLog(imeActionOff, r) + " (auto)")
 		}
 	}
+
 	return 0
 }
 
@@ -200,16 +211,20 @@ func warnIfElevated(hwnd uintptr, exe string) {
 	if selfElevated || warnedElevated || !windowElevated(hwnd) {
 		return
 	}
+
 	warnedElevated = true
+
 	if exe == "" {
 		exe = ui.ElevatedSomeApp
 	}
+
 	showTrayBalloon(ui.ElevatedTitle, fmt.Sprintf(ui.ElevatedFormat, exe))
 }
 
 func windowPID(hwnd uintptr) uint32 {
 	var pid uint32
-	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+
 	return pid
 }
 
@@ -219,6 +234,7 @@ func windowElevated(hwnd uintptr) bool {
 		return false
 	}
 	defer procCloseHandle.Call(h)
+
 	return processElevated(h)
 }
 
@@ -232,22 +248,28 @@ func processElevated(process uintptr) bool {
 		return errors.Is(err, syscall.Errno(errorAccessDenied))
 	}
 	defer procCloseHandle.Call(token)
+
 	var elevation, size uint32
-	if ret, _, _ := procGetTokenInformation.Call(token, tokenElevation, uintptr(unsafe.Pointer(&elevation)), 4, uintptr(unsafe.Pointer(&size))); ret == 0 {
+	if ret, _, _ := procGetTokenInformation.Call(
+		token, tokenElevation, uintptr(unsafe.Pointer(&elevation)), 4, uintptr(unsafe.Pointer(&size)),
+	); ret == 0 {
 		return false
 	}
+
 	return elevation != 0
 }
 
 func windowClassName(hwnd uintptr) string {
 	buf := make([]uint16, 256)
 	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+
 	return syscall.UTF16ToString(buf[:n])
 }
 
 func windowProcessName(hwnd uintptr) string {
 	var pid uint32
-	procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+
 	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
 	if h == 0 {
 		return ""
@@ -255,19 +277,30 @@ func windowProcessName(hwnd uintptr) string {
 	defer procCloseHandle.Call(h)
 
 	buf := make([]uint16, 1024)
+
 	size := uint32(len(buf))
-	if ret, _, _ := procQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ret == 0 {
+	if ret, _, _ := procQueryFullProcessImageNameW.Call(
+		h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)),
+	); ret == 0 {
 		return ""
 	}
+
 	return filepath.Base(syscall.UTF16ToString(buf[:size]))
 }
 
 // accessibleRoleAndName asks the focused element for its MSAA role and
 // name. The window class alone can't tell Chrome's address bar from the
 // rest of Chrome's own UI, but the accessible name can.
-func accessibleRoleAndName(hwnd, idObject, idChild uintptr) (role uint32, name string) {
-	var acc uintptr
-	var child variant
+func accessibleRoleAndName(hwnd, idObject, idChild uintptr) (uint32, string) {
+	var (
+		role uint32
+		name string
+	)
+
+	var (
+		acc   uintptr
+		child variant
+	)
 	if hr, _, _ := procAccessibleObjectFromEvent.Call(
 		hwnd, idObject, idChild,
 		uintptr(unsafe.Pointer(&acc)),
@@ -282,23 +315,28 @@ func accessibleRoleAndName(hwnd, idObject, idChild uintptr) (role uint32, name s
 	// 16-byte aligned (Go only guarantees 8). Each call gets its own copy
 	// because the callee may modify it.
 	roleChild, keepRole := alignedVariant(child)
+
 	var roleVar variant
 	if hr := comCall(acc, iaccGetRole, uintptr(roleChild), uintptr(unsafe.Pointer(&roleVar))); hr == 0 {
 		if roleVar.Vt == vtI4 {
 			role = uint32(roleVar.Val)
 		}
+
 		procVariantClear.Call(uintptr(unsafe.Pointer(&roleVar)))
 	}
 
 	nameChild, keepName := alignedVariant(child)
+
 	var bstr uintptr
 	if hr := comCall(acc, iaccGetName, uintptr(nameChild), uintptr(unsafe.Pointer(&bstr))); hr == 0 && bstr != 0 {
 		n, _, _ := procSysStringLen.Call(bstr)
 		name = syscall.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(bstr)), n))
 		procSysFreeString.Call(bstr)
 	}
+
 	runtime.KeepAlive(keepRole)
 	runtime.KeepAlive(keepName)
+
 	return role, name
 }
 
@@ -310,6 +348,7 @@ func alignedVariant(v variant) (unsafe.Pointer, []byte) {
 	p := unsafe.Pointer(&buf[0])
 	p = unsafe.Add(p, (16-uintptr(p)%16)%16)
 	*(*variant)(p) = v
+
 	return p, buf
 }
 
@@ -317,8 +356,10 @@ func roleText(role uint32) string {
 	if role == 0 {
 		return ""
 	}
+
 	buf := make([]uint16, 128)
 	n, _, _ := procGetRoleTextW.Call(uintptr(role), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+
 	return syscall.UTF16ToString(buf[:n])
 }
 
@@ -332,5 +373,6 @@ func comCall(obj uintptr, slot int, args ...uintptr) uintptr {
 	vtbl := *(*uintptr)(unsafe.Pointer(obj))
 	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(slot)*unsafe.Sizeof(uintptr(0))))
 	ret, _, _ := syscall.SyscallN(fn, append([]uintptr{obj}, args...)...)
+
 	return ret
 }

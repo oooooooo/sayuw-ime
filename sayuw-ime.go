@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -38,6 +39,7 @@ func buildKeyLParam(scanCode uint32, extended bool) uintptr {
 	if extended {
 		lParam |= 1 << 24
 	}
+
 	return lParam
 }
 
@@ -49,16 +51,21 @@ func formatKeyWithMods(name string, m modState) string {
 	if m.Ctrl && name != "Ctrl" {
 		parts = append(parts, "Ctrl")
 	}
+
 	if m.Alt && name != "Alt" {
 		parts = append(parts, "Alt")
 	}
+
 	if m.Shift && name != "Shift" {
 		parts = append(parts, "Shift")
 	}
+
 	if m.Win && name != "Win" {
 		parts = append(parts, "Win")
 	}
+
 	parts = append(parts, name)
+
 	return strings.Join(parts, "+")
 }
 
@@ -93,6 +100,11 @@ var hotkeyPrefixes = []struct {
 	{prefixNone, "none", "None"},
 }
 
+var (
+	errInvalidPrefix = errors.New("invalid -prefix")
+	errInvalidKey    = errors.New("invalid key")
+)
+
 // parseHotkeyPrefix parses a -prefix flag or saved setting value
 // (case-insensitive).
 func parseHotkeyPrefix(s string) (hotkeyPrefix, error) {
@@ -101,7 +113,8 @@ func parseHotkeyPrefix(s string) (hotkeyPrefix, error) {
 			return p.prefix, nil
 		}
 	}
-	return 0, fmt.Errorf("invalid -prefix %q: must be one of ctrl, shift, alt, none", s)
+
+	return 0, fmt.Errorf("%w %q: must be one of ctrl, shift, alt, none", errInvalidPrefix, s)
 }
 
 // hotkeyPrefixName renders a hotkeyPrefix as its -prefix flag spelling,
@@ -112,6 +125,7 @@ func hotkeyPrefixName(p hotkeyPrefix) string {
 			return e.name
 		}
 	}
+
 	return ""
 }
 
@@ -123,6 +137,7 @@ func hotkeyPrefixKeyName(p hotkeyPrefix) string {
 			return e.key
 		}
 	}
+
 	return ""
 }
 
@@ -147,7 +162,8 @@ func parseHotkeyKey(s string) (uint32, error) {
 			return k.VK, nil
 		}
 	}
-	return 0, fmt.Errorf("invalid key %q: must be one of lwin, rwin, lalt, ralt, rctrl", s)
+
+	return 0, fmt.Errorf("%w %q: must be one of lwin, rwin, lalt, ralt, rctrl", errInvalidKey, s)
 }
 
 func hotkeyKeyName(vk uint32) string {
@@ -156,6 +172,7 @@ func hotkeyKeyName(vk uint32) string {
 			return k.Name
 		}
 	}
+
 	return ""
 }
 
@@ -177,11 +194,13 @@ func (b bindings) validate() error {
 	if b.OffKey == b.OnKey {
 		return errSameKey
 	}
+
 	for _, vk := range []uint32{b.OffKey, b.OnKey} {
 		if b.Prefix != prefixNone && modifierFamily(vk) == b.Prefix {
 			return &prefixConflictError{VK: vk, Prefix: b.Prefix}
 		}
 	}
+
 	return nil
 }
 
@@ -196,6 +215,7 @@ func modifierFamily(vk uint32) hotkeyPrefix {
 	case vkLMenu, vkRMenu, vkMenu:
 		return prefixAlt
 	}
+
 	return prefixNone
 }
 
@@ -214,6 +234,7 @@ func (m modState) matches(p hotkeyPrefix) bool {
 		Shift: p == prefixShift,
 		Alt:   p == prefixAlt,
 	}
+
 	return m == want
 }
 
@@ -252,6 +273,7 @@ func needsMask(vk uint32) bool {
 	case vkLWin, vkRWin, vkLMenu, vkRMenu:
 		return true
 	}
+
 	return false
 }
 
@@ -261,19 +283,24 @@ func (m *hotkeyMachine) keyDown(vk uint32, mods modState, b bindings) {
 	}
 
 	m.pending = 0
+
 	var action imeAction
+
 	switch vk {
 	case b.OffKey:
 		action = imeActionOff
 	case b.OnKey:
 		action = imeActionOn
 	}
+
 	if action == imeActionNone {
 		return
 	}
+
 	if m.down == nil {
 		m.down = map[uint32]bool{}
 	}
+
 	m.down[vk] = true
 	if mods.matches(b.Prefix) {
 		m.pending, m.pendingAction = vk, action
@@ -282,10 +309,13 @@ func (m *hotkeyMachine) keyDown(vk uint32, mods modState, b bindings) {
 
 func (m *hotkeyMachine) keyUp(vk uint32) keyVerdict {
 	delete(m.down, vk)
+
 	if vk != m.pending || m.pending == 0 {
 		return keyVerdict{}
 	}
+
 	m.pending = 0
+
 	return keyVerdict{Action: m.pendingAction, Mask: needsMask(vk)}
 }
 
@@ -309,6 +339,7 @@ func formatHotkey(p hotkeyPrefix, vk uint32, t uiText) string {
 	if p == prefixNone {
 		return t.KeyLabels[vk]
 	}
+
 	return hotkeyPrefixKeyName(p) + "+" + t.KeyLabels[vk]
 }
 
@@ -338,14 +369,16 @@ const (
 // request that silently did nothing looks the same as a working one.
 func formatIMEActionLog(a imeAction, r imeResult) string {
 	var state string
+
 	switch a {
 	case imeActionOff:
 		state = "IME OFF"
 	case imeActionOn:
 		state = "IME ON"
-	default:
+	case imeActionNone:
 		return ""
 	}
+
 	switch r {
 	case imeApplied:
 		return "[sayuw-ime] " + state
@@ -364,6 +397,7 @@ func formatIMEActionLog(a imeAction, r imeResult) string {
 	case imeFocusMoved:
 		return "[sayuw-ime] " + state + " skipped: focus moved to another window first"
 	}
+
 	return ""
 }
 
@@ -431,6 +465,7 @@ func (r autoOffRules) focusNeedsAccessible(exe, class string) bool {
 	if class == chromiumPageClass {
 		return false
 	}
+
 	return slices.ContainsFunc(r.AddressBars, func(a addressBarRule) bool { return strings.EqualFold(a.Exe, exe) })
 }
 
@@ -447,9 +482,11 @@ func (r autoOffRules) shouldForceIMEOff(prevExe, exe, class string, role uint32,
 	if r.isTerminal(exe) {
 		return !strings.EqualFold(prevExe, exe)
 	}
+
 	if role != roleSystemText || class == chromiumPageClass {
 		return false
 	}
+
 	return slices.ContainsFunc(r.AddressBars, func(a addressBarRule) bool {
 		return strings.EqualFold(a.Exe, exe) && a.Name == name
 	})
@@ -461,6 +498,7 @@ func parseTerminals(text string) []string {
 	for i, l := range lines {
 		lines[i] = unquote(l)
 	}
+
 	return lines
 }
 
@@ -473,14 +511,18 @@ func formatTerminals(ts []string) string {
 // it may itself contain colons.
 func parseAddressBars(text string) ([]addressBarRule, error) {
 	out := []addressBarRule{} // non-nil; see splitLines
+
 	for _, line := range splitLines(text) {
 		exe, name, ok := strings.Cut(line, ":")
+
 		exe, name = unquote(exe), unquote(name)
 		if !ok || exe == "" || name == "" {
 			return nil, &addressBarRuleError{Line: line}
 		}
+
 		out = append(out, addressBarRule{Exe: exe, Name: name})
 	}
+
 	return out, nil
 }
 
@@ -489,6 +531,7 @@ func formatAddressBars(rs []addressBarRule) string {
 	for i, r := range rs {
 		lines[i] = r.Exe + ": " + r.Name
 	}
+
 	return strings.Join(lines, "\r\n")
 }
 
@@ -505,19 +548,23 @@ func unquote(s string) string {
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		return s
 	}
+
 	if u, err := strconv.Unquote(s); err == nil {
 		return strings.TrimSpace(u)
 	}
+
 	return strings.TrimSpace(s[1 : len(s)-1])
 }
 
 func splitLines(text string) []string {
 	out := []string{}
+
 	for line := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			out = append(out, line)
 		}
 	}
+
 	return out
 }
 
@@ -544,12 +591,14 @@ func (s *settings) applyFlag(name, value string) error {
 		if err != nil {
 			return err
 		}
+
 		s.Bindings.Prefix = p
 	case "off-key", "on-key":
 		vk, err := parseHotkeyKey(value)
 		if err != nil {
 			return fmt.Errorf("-%s: %w", name, err)
 		}
+
 		if name == "off-key" {
 			s.Bindings.OffKey = vk
 		} else {
@@ -560,8 +609,10 @@ func (s *settings) applyFlag(name, value string) error {
 		if err != nil {
 			return fmt.Errorf("invalid -auto-off %q: %w", value, err)
 		}
+
 		s.AutoOff = b
 	}
+
 	return nil
 }
 
@@ -582,6 +633,7 @@ type savedSettings struct {
 }
 
 func marshalSettings(s settings) string {
+	//nolint:errchkjson // only strings, bools, a *bool and slices of them: Marshal can't fail
 	b, _ := json.Marshal(savedSettings{
 		Version:     1,
 		Prefix:      hotkeyPrefixName(s.Bindings.Prefix),
@@ -591,6 +643,7 @@ func marshalSettings(s settings) string {
 		Terminals:   s.Rules.Terminals,
 		AddressBars: s.Rules.AddressBars,
 	})
+
 	return string(b)
 }
 
@@ -600,23 +653,29 @@ func marshalSettings(s settings) string {
 // since a hotkey that can never fire is worse than the default one.
 func unmarshalSettings(text string) (settings, error) {
 	s := defaultSettings()
+
 	var v savedSettings
 	if err := json.Unmarshal([]byte(text), &v); err != nil {
-		return s, err
+		return s, fmt.Errorf("saved settings: %w", err)
 	}
+
 	b := s.Bindings
 	if p, err := parseHotkeyPrefix(v.Prefix); err == nil {
 		b.Prefix = p
 	}
+
 	if vk, err := parseHotkeyKey(v.OffKey); err == nil {
 		b.OffKey = vk
 	}
+
 	if vk, err := parseHotkeyKey(v.OnKey); err == nil {
 		b.OnKey = vk
 	}
+
 	if b.validate() == nil {
 		s.Bindings = b
 	}
+
 	if v.AutoOff != nil {
 		s.AutoOff = *v.AutoOff
 	}
@@ -625,9 +684,11 @@ func unmarshalSettings(text string) (settings, error) {
 	if v.Terminals != nil {
 		s.Rules.Terminals = v.Terminals
 	}
+
 	if v.AddressBars != nil {
 		s.Rules.AddressBars = v.AddressBars
 	}
+
 	return s, nil
 }
 
@@ -645,9 +706,11 @@ func resolveSettings(saved settings, flags []flagValue) (settings, error) {
 			return saved, err
 		}
 	}
+
 	if err := s.Bindings.validate(); err != nil {
 		return saved, err
 	}
+
 	return s, nil
 }
 
@@ -664,5 +727,6 @@ func runCommand(exePath string) (string, error) {
 	if n := len(utf16.Encode([]rune(cmd))); n > maxRunCommandLen {
 		return "", &runCommandTooLongError{Len: n, Path: exePath}
 	}
+
 	return cmd, nil
 }

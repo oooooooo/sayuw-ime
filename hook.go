@@ -7,6 +7,7 @@
 // can block: it decides taps with hotkeyMachine and hands everything else
 // (IME requests to other apps, logging) to the main thread through
 // latestRequest / hookLogs.
+
 package main
 
 import (
@@ -119,22 +120,31 @@ var (
 // pumps messages).
 func startHookThread(hInstance uintptr) error {
 	result := make(chan error, 1)
+
 	go func() {
 		runtime.LockOSThread()
+
 		var err error
+
 		keyboardHook, _, err = procSetWindowsHookExW.Call(whKeyboardLL, syscall.NewCallback(keyboardHookProc), hInstance, 0)
 		if keyboardHook == 0 {
 			result <- fmt.Errorf("install keyboard hook: %w", err)
+
 			return
 		}
+
 		mouseHook, _, err = procSetWindowsHookExW.Call(whMouseLL, syscall.NewCallback(mouseHookProc), hInstance, 0)
 		if mouseHook == 0 {
 			result <- fmt.Errorf("install mouse hook: %w", err)
+
 			return
 		}
+
 		result <- nil
+
 		pumpMessages(nil)
 	}()
+
 	return <-result
 }
 
@@ -145,10 +155,12 @@ func keyboardHookProc(nCode int32, wParam, lParam uintptr) uintptr {
 			if resetHook.Swap(false) {
 				machine.reset()
 			}
+
 			switch wParam {
 			case wmKeyDown, wmSysKeyDown:
 				mods := currentMods()
 				machine.keyDown(kb.VkCode, mods, *activeBindings.Load())
+
 				if logKeys.Load() {
 					select {
 					case hookLogs <- hookEvent{vk: kb.VkCode, scanCode: kb.ScanCode, flags: kb.Flags, mods: mods}:
@@ -163,6 +175,7 @@ func keyboardHookProc(nCode int32, wParam, lParam uintptr) uintptr {
 					target, _, _ := procGetForegroundWindow.Call()
 					latestRequest.Store(&imeRequest{action: v.Action, target: target})
 					wakeMainThread()
+
 					if v.Mask && injectMaskedRelease(kb) {
 						return 1
 					}
@@ -170,7 +183,9 @@ func keyboardHookProc(nCode int32, wParam, lParam uintptr) uintptr {
 			}
 		}
 	}
+
 	ret, _, _ := procCallNextHookEx.Call(keyboardHook, uintptr(nCode), wParam, lParam)
+
 	return ret
 }
 
@@ -181,14 +196,17 @@ func mouseHookProc(nCode int32, wParam, lParam uintptr) uintptr {
 			machine.mouseDown()
 		}
 	}
+
 	ret, _, _ := procCallNextHookEx.Call(mouseHook, uintptr(nCode), wParam, lParam)
+
 	return ret
 }
 
 // resetHookOnDesktopSwitch is the main thread's WinEvent callback for
 // EVENT_SYSTEM_DESKTOPSWITCH.
-func resetHookOnDesktopSwitch(hook, event, hwnd, idObject, idChild, idEventThread, eventTime uintptr) uintptr {
+func resetHookOnDesktopSwitch(_, _, _, _, _, _, _ uintptr) uintptr {
 	resetHook.Store(true)
+
 	return 0
 }
 
@@ -200,21 +218,27 @@ func resetHookOnDesktopSwitch(hook, event, hwnd, idObject, idChild, idEventThrea
 // in; otherwise the physical one must pass, or Windows would keep the key
 // down and turn later typing into shortcuts.
 func injectMaskedRelease(kb *kbdllhookstruct) bool {
-	release := keyboardInput{Type: inputKeyboard, Vk: uint16(kb.VkCode), Scan: uint16(kb.ScanCode), Flags: keyeventfKeyUp, ExtraInfo: injectedMarker}
+	release := keyboardInput{
+		Type: inputKeyboard, Vk: uint16(kb.VkCode), Scan: uint16(kb.ScanCode),
+		Flags: keyeventfKeyUp, ExtraInfo: injectedMarker,
+	}
 	if kb.Flags&llkhfExtended != 0 {
 		release.Flags |= keyeventfExtendedKey
 	}
+
 	inputs := []keyboardInput{
 		{Type: inputKeyboard, Vk: vkMask, ExtraInfo: injectedMarker},
 		{Type: inputKeyboard, Vk: vkMask, Flags: keyeventfKeyUp, ExtraInfo: injectedMarker},
 		release,
 	}
+
 	n, _, _ := procSendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
 	if n == 1 {
 		// Only the mask's keydown went in; release it too, or Windows
 		// would hold vkMask down.
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inputs[1])), unsafe.Sizeof(inputs[1]))
 	}
+
 	return n == uintptr(len(inputs))
 }
 
@@ -229,6 +253,7 @@ func currentMods() modState {
 
 func isDown(vk int) bool {
 	ret, _, _ := procGetAsyncKeyState.Call(uintptr(vk))
+
 	return ret&0x8000 != 0
 }
 
@@ -252,10 +277,12 @@ func handleHookEvents() {
 		if fg, _, _ := procGetForegroundWindow.Call(); fg == req.target {
 			r = setIMEOpenStatus(req.action == imeActionOn)
 		}
+
 		if logging() {
 			logLine(formatIMEActionLog(req.action, r))
 		}
 	}
+
 	for range maxLogsPerWake {
 		select {
 		case e := <-hookLogs:
@@ -263,17 +290,20 @@ func handleHookEvents() {
 			if name == "" {
 				name = fmt.Sprintf("VK_0x%02X", e.vk)
 			}
+
 			logLine(formatKeyWithMods(name, e.mods))
 		default:
 			return
 		}
 	}
+
 	wakeMainThread()
 }
 
 func keyName(scanCode, flags uint32) string {
 	lParam := buildKeyLParam(scanCode, flags&llkhfExtended != 0)
 	buf := make([]uint16, 64)
+
 	n, _, _ := procGetKeyNameTextW.Call(
 		lParam,
 		uintptr(unsafe.Pointer(&buf[0])),
@@ -282,5 +312,6 @@ func keyName(scanCode, flags uint32) string {
 	if n == 0 {
 		return ""
 	}
+
 	return syscall.UTF16ToString(buf[:n])
 }

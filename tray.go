@@ -5,6 +5,7 @@
 // the only way to see that it's running, change its settings, turn key
 // logging on, or quit it without Task Manager. Its hidden window also
 // receives the hook thread's wake-ups (wmHookEvent).
+
 package main
 
 import (
@@ -100,7 +101,7 @@ type notifyIconDataW struct {
 	UVersion         uint32
 	SzInfoTitle      [64]uint16
 	DwInfoFlags      uint32
-	GuidItem         [16]byte
+	GUIDItem         [16]byte
 	HBalloonIcon     uintptr
 }
 
@@ -146,20 +147,15 @@ var (
 // Shell_NotifyIcon and TrackPopupMenu both need an HWND to deliver
 // messages to. Failing to add the icon isn't fatal; see ensureTrayIcon.
 func initTray(hInstance uintptr) error {
-	className, err := syscall.UTF16PtrFromString(trayWindowClass)
-	if err != nil {
-		return err
-	}
-	windowName, err := syscall.UTF16PtrFromString("sayuw-ime")
-	if err != nil {
-		return err
-	}
+	className := utf16Ptr(trayWindowClass)
+	windowName := utf16Ptr("sayuw-ime")
 
 	wc := wndClassExW{
 		LpfnWndProc:   syscall.NewCallback(trayWndProc),
 		HInstance:     hInstance,
 		LpszClassName: className,
 	}
+
 	wc.CbSize = uint32(unsafe.Sizeof(wc))
 	if ret, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 {
 		return fmt.Errorf("RegisterClassExW: %w", err)
@@ -178,19 +174,17 @@ func initTray(hInstance uintptr) error {
 	if hwnd == 0 {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
+
 	trayWindow = hwnd
 	trayInstance = hInstance
 	// When sayuw-ime runs as administrator (to reach elevated apps), Windows
 	// blocks messages from the non-elevated launch that hands over to it;
 	// this one harmless message is let through so that still works.
 	procChangeWindowMessageFilterEx.Call(hwnd, wmOpenSettings, msgfltAllow, 0)
+
 	trayIcon = loadTrayIcon(hInstance)
 
-	msgName, err := syscall.UTF16PtrFromString("TaskbarCreated")
-	if err != nil {
-		return err
-	}
-	ret, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(msgName)))
+	ret, _, _ := procRegisterWindowMessage.Call(uintptr(unsafe.Pointer(utf16Ptr("TaskbarCreated"))))
 	taskbarCreatedMsg = uint32(ret)
 	// An elevated instance would otherwise never hear from the
 	// (non-elevated) shell: neither that Explorer restarted, which leaves
@@ -200,6 +194,7 @@ func initTray(hInstance uintptr) error {
 	}
 
 	ensureTrayIcon()
+
 	return nil
 }
 
@@ -210,6 +205,7 @@ func loadTrayIcon(hInstance uintptr) uintptr {
 	name, err := syscall.UTF16PtrFromString(trayIconResource)
 	if err == nil {
 		cx, _, _ := procGetSystemMetrics.Call(smCXSmIcon)
+
 		cy, _, _ := procGetSystemMetrics.Call(smCYSmIcon)
 		if h, _, _ := procLoadImageW.Call(
 			hInstance,
@@ -221,7 +217,9 @@ func loadTrayIcon(hInstance uintptr) uintptr {
 			return h
 		}
 	}
+
 	h, _, _ := procLoadIconW.Call(0, idiApplication)
+
 	return h
 }
 
@@ -231,15 +229,19 @@ func loadTrayIcon(hInstance uintptr) uintptr {
 // a resident hook with no UI at all.
 func ensureTrayIcon() {
 	nid := trayIconData()
+
 	ok, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
 	if ok == 0 {
 		// NIM_ADD also fails when the icon is already there.
 		ok, _, _ = procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 	}
+
 	if ok != 0 {
 		procKillTimer.Call(trayWindow, trayRetryTimer)
+
 		return
 	}
+
 	procSetTimer.Call(trayWindow, trayRetryTimer, trayRetryMs, 0)
 }
 
@@ -247,13 +249,16 @@ func ensureTrayIcon() {
 func showTrayBalloon(title, text string) {
 	nid := trayIconData()
 	nid.UFlags = nifInfo
+
 	nid.DwInfoFlags = niifWarning
 	if t, err := syscall.UTF16FromString(title); err == nil {
 		copy(nid.SzInfoTitle[:len(nid.SzInfoTitle)-1], t)
 	}
+
 	if t, err := syscall.UTF16FromString(text); err == nil {
 		copy(nid.SzInfo[:len(nid.SzInfo)-1], t)
 	}
+
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
@@ -271,10 +276,12 @@ func trayIconData() notifyIconDataW {
 		UCallbackMessage: wmTrayCallback,
 		HIcon:            trayIcon,
 	}
+
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
 	if tip, err := syscall.UTF16FromString(formatTrayTooltip(*activeBindings.Load(), ui)); err == nil {
 		copy(nid.SzTip[:len(nid.SzTip)-1], tip)
 	}
+
 	return nid
 }
 
@@ -292,18 +299,22 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 		case wmRButtonUp, wmLButtonUp, wmContextMenu:
 			showTrayMenu(hwnd)
 		}
+
 		return 0
 
 	case message == wmHookEvent:
 		handleHookEvents()
+
 		return 0
 
 	case message == wmOpenSettings:
 		openSettingsWindow()
+
 		return 0
 
 	case message == wmTimer && wParam == trayRetryTimer:
 		ensureTrayIcon()
+
 		return 0
 
 	case message == wmCommand:
@@ -315,11 +326,13 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 		case menuIDExit:
 			procDestroyWindow.Call(hwnd)
 		}
+
 		return 0
 
 	case message == wmDestroy:
 		removeTrayIcon()
 		procPostQuitMessage.Call(0)
+
 		return 0
 
 	// Explorer restarting wipes every notification-area icon, and it
@@ -327,10 +340,12 @@ func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) u
 	// login-resident sayuw-ime would silently lose its only UI.
 	case taskbarCreatedMsg != 0 && message == taskbarCreatedMsg:
 		ensureTrayIcon()
+
 		return 0
 	}
 
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+
 	return ret
 }
 
@@ -345,6 +360,7 @@ func showTrayMenu(hwnd uintptr) {
 	if logWindow != 0 {
 		debugFlags |= mfChecked
 	}
+
 	appendMenuItem(menu, mfString, menuIDSettings, ui.MenuSettings)
 	appendMenuItem(menu, debugFlags, menuIDDebug, ui.MenuShowKeys)
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
@@ -366,5 +382,6 @@ func appendMenuItem(menu, flags uintptr, id uint32, text string) {
 	if err != nil {
 		return
 	}
+
 	procAppendMenuW.Call(menu, flags, uintptr(id), uintptr(unsafe.Pointer(label)))
 }

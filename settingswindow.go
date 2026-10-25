@@ -4,6 +4,7 @@
 // launch of sayuw-ime opens in the running one): the GUI for the options,
 // so a login-resident sayuw-ime can be reconfigured without editing its
 // registered command line.
+
 package main
 
 import (
@@ -120,8 +121,10 @@ func dpiScale(v int) int {
 func openSettingsWindow() {
 	if settingsWindow != 0 {
 		procSetForegroundWindow.Call(settingsWindow)
+
 		return
 	}
+
 	if err := createSettingsWindow(); err != nil {
 		showError(0, fmt.Sprintf(ui.OpenSettingsFailed, err))
 	}
@@ -129,6 +132,7 @@ func openSettingsWindow() {
 
 func createSettingsWindow() error {
 	className := utf16Ptr("SayuwIMESettingsWindow")
+
 	if !settingsWindowClassRegistered {
 		cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
 		wc := wndClassExW{
@@ -139,20 +143,24 @@ func createSettingsWindow() error {
 			HbrBackground: colorBtnFace + 1,
 			LpszClassName: className,
 		}
+
 		wc.CbSize = uint32(unsafe.Sizeof(wc))
 		if ret, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 {
 			return fmt.Errorf("RegisterClassExW: %w", err)
 		}
+
 		settingsWindowClassRegistered = true
 	}
 
 	if dc, _, _ := procGetDC.Call(0); dc != 0 {
 		dpi, _, _ := procGetDeviceCaps.Call(dc, logPixelsY)
 		procReleaseDC.Call(0, dc)
+
 		if dpi != 0 {
 			settingsDPI = int(dpi)
 		}
 	}
+
 	if settingsFont == 0 {
 		height := -(9 * settingsDPI / 72)
 		settingsFont, _, _ = procCreateFontW.Call(
@@ -164,9 +172,11 @@ func createSettingsWindow() error {
 	}
 
 	const style = wsCaption | wsSysMenu
+
 	r := rect{Right: int32(dpiScale(settingsClientW)), Bottom: int32(dpiScale(settingsClientH))}
 	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
 	w, h := int(r.Right-r.Left), int(r.Bottom-r.Top)
+
 	x, y := centerOnCursorMonitor(w, h)
 	if offscreenWindows {
 		x, y = offscreenXY, offscreenXY
@@ -185,9 +195,11 @@ func createSettingsWindow() error {
 	if hwnd == 0 {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
+
 	settingsWindow = hwnd
 	addSettingsControls(hwnd)
 	showWindow(hwnd)
+
 	return nil
 }
 
@@ -201,36 +213,46 @@ func centerOnCursorMonitor(w, h int) (int, int) {
 	packed := uintptr(uint32(pt.X)) | uintptr(uint32(pt.Y))<<32
 	mon, _, _ := procMonitorFromPoint.Call(packed, monitorNearest)
 	mi := monitorInfo{}
+
 	mi.CbSize = uint32(unsafe.Sizeof(mi))
 	if ret, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ret == 0 {
 		return 0, 0
 	}
+
 	work := mi.RcWork
+
 	return int(work.Left) + (int(work.Right-work.Left)-w)/2, int(work.Top) + (int(work.Bottom-work.Top)-h)/2
 }
 
 func addSettingsControls(hwnd uintptr) {
-	const child = wsChild | wsVisible
-	const radio = child | bsAutoRadio
-	const check = child | wsTabStop | wsGroup | bsAutoCheck | bsMultiline
-	const combo = child | wsTabStop | wsGroup | wsVScroll | cbsDropDownList
-	const edit = child | wsTabStop | wsGroup | wsBorder | wsVScroll | wsHScroll | esMultiline | esAutoVScroll | esAutoHScroll | esWantReturn
-	const label = child
+	const (
+		child = wsChild | wsVisible
+		radio = child | bsAutoRadio
+		check = child | wsTabStop | wsGroup | bsAutoCheck | bsMultiline
+		combo = child | wsTabStop | wsGroup | wsVScroll | cbsDropDownList
+		edit  = child | wsTabStop | wsGroup | wsBorder | wsVScroll | wsHScroll |
+			esMultiline | esAutoVScroll | esAutoHScroll | esWantReturn
+		label = child
+	)
 
 	// Labels are sized for the longer of the English and Japanese texts.
 	addControl(hwnd, "BUTTON", ui.HotkeysGroup, child|bsGroupBox, 12, 8, 416, 84, 0)
 	addControl(hwnd, "STATIC", ui.Modifier, label, 24, 34, 84, 20, 0)
+
 	for i, r := range prefixRadios {
 		style := uint32(radio)
 		if i == 0 {
 			style |= wsTabStop | wsGroup
 		}
+
 		text := hotkeyPrefixKeyName(r.prefix)
 		if r.prefix == prefixNone {
 			text = ui.PrefixNone
 		}
+
 		addControl(hwnd, "BUTTON", text, style, 112+i*76, 30, 70, 24, r.id)
 	}
+
 	addControl(hwnd, "STATIC", ui.OffKey, label, 24, 66, 96, 20, 0)
 	addControl(hwnd, "COMBOBOX", "", combo, 120, 62, 96, 200, idOffKey)
 	addControl(hwnd, "STATIC", ui.OnKey, label, 228, 66, 96, 20, 0)
@@ -251,28 +273,35 @@ func addSettingsControls(hwnd uintptr) {
 	s := currentSettings()
 	for _, r := range prefixRadios {
 		setChecked(hwnd, r.id, r.prefix == s.Bindings.Prefix)
+
 		if r.prefix == s.Bindings.Prefix {
 			settingsFocus = dlgItem(hwnd, r.id)
 		}
 	}
+
 	for _, id := range []int{idOffKey, idOnKey} {
 		for _, k := range hotkeyKeys {
 			procSendMessageW.Call(dlgItem(hwnd, id), cbAddString, 0, uintptr(unsafe.Pointer(utf16Ptr(ui.KeyLabels[k.VK]))))
 		}
 	}
+
 	for i, k := range hotkeyKeys {
 		if k.VK == s.Bindings.OffKey {
 			procSendMessageW.Call(dlgItem(hwnd, idOffKey), cbSetCurSel, uintptr(i), 0)
 		}
+
 		if k.VK == s.Bindings.OnKey {
 			procSendMessageW.Call(dlgItem(hwnd, idOnKey), cbSetCurSel, uintptr(i), 0)
 		}
 	}
+
 	setChecked(hwnd, idAutoOff, s.AutoOff)
 	setText(hwnd, idTerminals, formatTerminals(s.Rules.Terminals))
 	setText(hwnd, idAddressBars, formatAddressBars(s.Rules.AddressBars))
+
 	registered := isStartupRegistered()
 	setChecked(hwnd, idStartup, registered)
+
 	if logging() {
 		logLine(fmt.Sprintf("[sayuw-ime] settings opened; login startup registered: %v", registered))
 	}
@@ -298,6 +327,7 @@ func addControl(parent uintptr, class, text string, style uint32, x, y, w, h, id
 
 func dlgItem(hwnd uintptr, id int) uintptr {
 	h, _, _ := procGetDlgItem.Call(hwnd, uintptr(id))
+
 	return h
 }
 
@@ -306,11 +336,13 @@ func setChecked(hwnd uintptr, id int, on bool) {
 	if on {
 		state = bstChecked
 	}
+
 	procSendMessageW.Call(dlgItem(hwnd, id), bmSetCheck, state, 0)
 }
 
 func isChecked(hwnd uintptr, id int) bool {
 	ret, _, _ := procSendMessageW.Call(dlgItem(hwnd, id), bmGetCheck, 0, 0)
+
 	return ret == bstChecked
 }
 
@@ -323,6 +355,7 @@ func getText(hwnd uintptr, id int) string {
 	n, _, _ := procGetWindowTextLengthW.Call(ctl)
 	buf := make([]uint16, n+1)
 	procGetWindowTextW.Call(ctl, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+
 	return syscall.UTF16ToString(buf)
 }
 
@@ -331,6 +364,7 @@ func selectedKey(hwnd uintptr, id int) uint32 {
 	if int(i) < 0 || int(i) >= len(hotkeyKeys) {
 		return 0
 	}
+
 	return hotkeyKeys[i].VK
 }
 
@@ -345,6 +379,7 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 		case idCancel:
 			procDestroyWindow.Call(hwnd)
 		}
+
 		return 0
 
 	case wmActivate:
@@ -360,14 +395,17 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 		if settingsFocus != 0 {
 			procSetFocus.Call(settingsFocus)
 		}
+
 		return 0
 
 	case wmDestroy:
 		settingsWindow, settingsFocus = 0, 0
+
 		return 0
 	}
 
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+
 	return ret
 }
 
@@ -380,13 +418,16 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 	s, err := settingsFromWindow(hwnd)
 	if err != nil {
 		showError(hwnd, localizeError(err, ui))
+
 		return false
 	}
 
 	if err := saveSettings(s); err != nil {
 		showError(hwnd, fmt.Sprintf(ui.SaveFailed, err))
+
 		return false
 	}
+
 	applySettings(s)
 	updateTrayTooltip()
 
@@ -399,13 +440,18 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 	} else {
 		err = unregisterStartup()
 	}
+
 	if logging() {
-		logLine(fmt.Sprintf("[sayuw-ime] settings saved; login startup %v, error: %v, now registered: %v", startup, err, isStartupRegistered()))
+		logLine(fmt.Sprintf("[sayuw-ime] settings saved; login startup %v, error: %v, now registered: %v",
+			startup, err, isStartupRegistered()))
 	}
+
 	if err != nil {
 		showError(hwnd, fmt.Sprintf(ui.StartupUpdateFailed, localizeError(err, ui)))
+
 		return false
 	}
+
 	return true
 }
 
@@ -415,23 +461,30 @@ func saveSettingsFromWindow(hwnd uintptr) bool {
 // instead of silently keeping the old one.
 func settingsFromWindow(hwnd uintptr) (settings, error) {
 	var s settings
+
 	for _, r := range prefixRadios {
 		if isChecked(hwnd, r.id) {
 			s.Bindings.Prefix = r.prefix
 		}
 	}
+
 	s.Bindings.OffKey = selectedKey(hwnd, idOffKey)
 	s.Bindings.OnKey = selectedKey(hwnd, idOnKey)
 	s.AutoOff = isChecked(hwnd, idAutoOff)
 	s.Rules.Terminals = parseTerminals(getText(hwnd, idTerminals))
+
 	bars, err := parseAddressBars(getText(hwnd, idAddressBars))
 	if err != nil {
 		return s, err
 	}
+
 	s.Rules.AddressBars = bars
+
 	return s, s.Bindings.validate()
 }
 
+// showError shows msg in an error message box titled "sayuw-ime".
 func showError(owner uintptr, msg string) {
-	procMessageBoxW.Call(owner, uintptr(unsafe.Pointer(utf16Ptr(msg))), uintptr(unsafe.Pointer(utf16Ptr("sayuw-ime"))), mbIconError)
+	title := utf16Ptr("sayuw-ime")
+	procMessageBoxW.Call(owner, uintptr(unsafe.Pointer(utf16Ptr(msg))), uintptr(unsafe.Pointer(title)), mbIconError)
 }

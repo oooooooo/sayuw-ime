@@ -9,6 +9,7 @@
 // Every test locks its goroutine to one OS thread first: windows belong to
 // the thread that created them, and a goroutine that migrates to another
 // thread would deadlock sending messages to its own windows.
+
 package main
 
 import (
@@ -60,6 +61,7 @@ func TestSmokeSettingsLoad(t *testing.T) {
 	if err := s.Bindings.validate(); err != nil {
 		t.Errorf("loaded bindings are invalid: %v", err)
 	}
+
 	t.Logf("settings: %s", marshalSettings(s))
 	t.Logf("login startup registered: %v", isStartupRegistered())
 }
@@ -75,15 +77,23 @@ func TestSmokeSettingsWindow(t *testing.T) {
 		text uiText
 	}{{"ja", uiTextJA}, {"en", uiTextEN}} {
 		ui = lang.text
+
 		if err := createSettingsWindow(); err != nil {
 			t.Fatal(err)
 		}
+
 		pumpPending()
-		for _, id := range []int{idPrefixCtrl, idPrefixNone, idOffKey, idOnKey, idAutoOff, idTerminals, idAddressBars, idStartup, idOK, idCancel} {
+
+		ids := []int{
+			idPrefixCtrl, idPrefixNone, idOffKey, idOnKey, idAutoOff,
+			idTerminals, idAddressBars, idStartup, idOK, idCancel,
+		}
+		for _, id := range ids {
 			if dlgItem(settingsWindow, id) == 0 {
 				t.Errorf("%s: control %d is missing", lang.name, id)
 			}
 		}
+
 		checkLabelsFit(t, lang.name, settingsWindow)
 		saveScreenshot(t, settingsWindow, "settings-"+lang.name+".png")
 		procDestroyWindow.Call(settingsWindow)
@@ -120,27 +130,37 @@ func TestSmokeSettingsWindowRoundTrip(t *testing.T) {
 		AutoOff:  true,
 		Rules:    defaultAutoOffRules(),
 	}}
+
 	for _, text := range []uiText{uiTextJA, uiTextEN} {
 		ui = text
+
 		applySettings(defaultSettings())
+
 		if err := createSettingsWindow(); err != nil {
 			t.Fatal(err)
 		}
+
 		pumpPending()
+
 		for i, want := range cases {
 			setControls(settingsWindow, want)
+
 			got, err := settingsFromWindow(settingsWindow)
 			if err != nil {
 				t.Errorf("case %d (%s): settingsFromWindow: %v", i, text.MenuExit, err)
+
 				continue
 			}
+
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("case %d (%s): read back %+v, want %+v", i, text.MenuExit, got, want)
 			}
+
 			if loaded, err := unmarshalSettings(marshalSettings(got)); err != nil || !reflect.DeepEqual(loaded, want) {
 				t.Errorf("case %d (%s): after save/load %+v (%v), want %+v", i, text.MenuExit, loaded, err, want)
 			}
 		}
+
 		procDestroyWindow.Call(settingsWindow)
 		pumpPending()
 	}
@@ -152,6 +172,7 @@ func setControls(hwnd uintptr, s settings) {
 	for _, r := range prefixRadios {
 		setChecked(hwnd, r.id, r.prefix == s.Bindings.Prefix)
 	}
+
 	for id, vk := range map[int]uint32{idOffKey: s.Bindings.OffKey, idOnKey: s.Bindings.OnKey} {
 		for i, k := range hotkeyKeys {
 			if k.VK == vk {
@@ -159,12 +180,15 @@ func setControls(hwnd uintptr, s settings) {
 			}
 		}
 	}
+
 	setChecked(hwnd, idAutoOff, s.AutoOff)
 	setText(hwnd, idTerminals, strings.Join(s.Rules.Terminals, "\r\n"))
+
 	lines := make([]string, len(s.Rules.AddressBars))
 	for i, r := range s.Rules.AddressBars {
 		lines[i] = r.Exe + ": " + r.Name
 	}
+
 	setText(hwnd, idAddressBars, strings.Join(lines, "\r\n"))
 }
 
@@ -172,24 +196,32 @@ func setControls(hwnd uintptr, s settings) {
 // times; the process's GDI/USER object counts must not keep growing.
 func TestSmokeNoGUILeaks(t *testing.T) {
 	smokeSetup(t)
+
 	cycle := func() {
 		if err := createSettingsWindow(); err != nil {
 			t.Fatal(err)
 		}
+
 		procDestroyWindow.Call(settingsWindow)
+
 		if err := openLogWindow(); err != nil {
 			t.Fatal(err)
 		}
+
 		procDestroyWindow.Call(logWindow)
 		pumpPending()
 	}
 	cycle() // first use allocates the cached font, classes, etc.
+
 	gdi0, user0 := guiResources()
+
 	for range 30 {
 		cycle()
 	}
+
 	gdi, user := guiResources()
 	t.Logf("GDI objects %d -> %d, USER objects %d -> %d over 30 open/close cycles", gdi0, gdi, user0, user)
+
 	if gdi > gdi0+5 || user > user0+5 {
 		t.Errorf("GUI objects grew: GDI %d -> %d, USER %d -> %d", gdi0, gdi, user0, user)
 	}
@@ -199,13 +231,18 @@ func TestSmokeNoGUILeaks(t *testing.T) {
 // which every keystroke in the session waits for.
 func TestSmokeHookLatency(t *testing.T) {
 	smokeSetup(t)
+
 	kb := kbdllhookstruct{VkCode: 0x41, ScanCode: 0x1E}
+
 	const n = 20000
+
 	start := time.Now()
+
 	for range n {
 		keyboardHookProc(0, wmKeyDown, uintptr(unsafe.Pointer(&kb)))
 		keyboardHookProc(0, wmKeyUp, uintptr(unsafe.Pointer(&kb)))
 	}
+
 	perKey := time.Since(start) / (2 * n)
 	t.Logf("hook callback: %v per key event", perKey)
 	// Windows' LowLevelHooksTimeout is up to 1s; anything near a
@@ -215,34 +252,42 @@ func TestSmokeHookLatency(t *testing.T) {
 	}
 }
 
-func guiResources() (gdi, user uintptr) {
+func guiResources() (uintptr, uintptr) {
 	self, _, _ := procGetCurrentProcess.Call()
-	gdi, _, _ = procGetGuiResources.Call(self, grGDIObjects)
-	user, _, _ = procGetGuiResources.Call(self, grUserObjects)
+	gdi, _, _ := procGetGuiResources.Call(self, grGDIObjects)
+	user, _, _ := procGetGuiResources.Call(self, grUserObjects)
+
 	return gdi, user
 }
 
 func TestSmokeLogWindow(t *testing.T) {
 	smokeSetup(t)
+
 	ui = uiTextJA
+
 	if err := openLogWindow(); err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() {
 		if logWindow != 0 {
 			procDestroyWindow.Call(logWindow)
 		}
 	}()
+
 	logLine("smoke test line")
 	pumpPending()
+
 	if got := windowText(logEdit); !strings.Contains(got, "smoke test line") {
 		t.Errorf("log window text = %q, want it to contain the logged line", got)
 	}
+
 	saveScreenshot(t, logWindow, "log.png")
 }
 
 func TestSmokeHooksInstall(t *testing.T) {
 	smokeSetup(t)
+
 	if err := startHookThread(trayInstance); err != nil {
 		t.Fatal(err)
 	}
@@ -252,10 +297,13 @@ func smokeSetup(t *testing.T) {
 	t.Helper()
 	runtime.LockOSThread()
 	t.Cleanup(runtime.UnlockOSThread)
+
 	offscreenWindows = true
+
 	if trayInstance == 0 {
 		trayInstance, _, _ = procGetModuleHandleW.Call(0)
 	}
+
 	applySettings(defaultSettings())
 }
 
@@ -267,6 +315,7 @@ func pumpPending() {
 		if ret, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmRemove); ret == 0 {
 			return
 		}
+
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
@@ -278,20 +327,25 @@ func pumpPending() {
 // changed in either language.
 func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
 	t.Helper()
+
 	check, _, _ := procGetSystemMetrics.Call(smCXMenuCheck)
 	for ctl, _, _ := procGetWindow.Call(parent, gwChild); ctl != 0; ctl, _, _ = procGetWindow.Call(ctl, gwHwndNext) {
 		class := windowClassName(ctl)
 		if class == "ComboBox" {
 			checkComboItemsFit(t, lang, ctl)
+
 			continue
 		}
+
 		text := windowText(ctl)
 		if text == "" || (class != "Static" && class != "Button") {
 			continue
 		}
+
 		var r rect
 		procGetClientRect.Call(ctl, uintptr(unsafe.Pointer(&r)))
 		available := int(r.Right - r.Left)
+
 		style, _, _ := procGetWindowLongPtrW.Call(ctl, ^uintptr(15)) // GWL_STYLE (-16)
 		switch style & 0x0F {
 		case bsAutoCheck, bsAutoRadio:
@@ -299,7 +353,8 @@ func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
 		case bsGroupBox:
 			available -= dpiScale(16)
 		}
-		for _, line := range strings.Split(text, "\n") {
+
+		for line := range strings.SplitSeq(text, "\n") {
 			if w := textWidth(ctl, line); w > available {
 				t.Errorf("%s: %s %q is %dpx wide but only %dpx fit", lang, class, line, w, available)
 			}
@@ -309,15 +364,18 @@ func checkLabelsFit(t *testing.T, lang string, parent uintptr) {
 
 func checkComboItemsFit(t *testing.T, lang string, combo uintptr) {
 	t.Helper()
+
 	var r rect
 	procGetClientRect.Call(combo, uintptr(unsafe.Pointer(&r)))
 	arrow, _, _ := procGetSystemMetrics.Call(smCXVScroll)
 	available := int(r.Right-r.Left) - int(arrow) - dpiScale(6)
+
 	n, _, _ := procSendMessageW.Call(combo, cbGetCount, 0, 0)
 	for i := range n {
 		size, _, _ := procSendMessageW.Call(combo, cbGetLBTextLn, i, 0)
 		buf := make([]uint16, size+1)
 		procSendMessageW.Call(combo, cbGetLBText, i, uintptr(unsafe.Pointer(&buf[0])))
+
 		item := syscall.UTF16ToString(buf)
 		if w := textWidth(combo, item); w > available {
 			t.Errorf("%s: combo item %q is %dpx wide but only %dpx fit", lang, item, w, available)
@@ -328,11 +386,15 @@ func checkComboItemsFit(t *testing.T, lang string, combo uintptr) {
 func textWidth(ctl uintptr, s string) int {
 	dc, _, _ := procGetDC.Call(ctl)
 	defer procReleaseDC.Call(ctl, dc)
+
 	old, _, _ := procSelectObject.Call(dc, settingsFont)
 	defer procSelectObject.Call(dc, old)
+
 	u, _ := syscall.UTF16FromString(s)
+
 	var size struct{ CX, CY int32 }
 	procGetTextExtentPoint32W.Call(dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&size)))
+
 	return int(size.CX)
 }
 
@@ -340,6 +402,7 @@ func windowText(hwnd uintptr) string {
 	n, _, _ := procGetWindowTextLengthW.Call(hwnd)
 	buf := make([]uint16, n+1)
 	procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+
 	return syscall.UTF16ToString(buf)
 }
 
@@ -347,20 +410,25 @@ func windowText(hwnd uintptr) string {
 // person (or an AI) to look at; it's skipped when SMOKE_OUT is unset.
 func saveScreenshot(t *testing.T, hwnd uintptr, name string) {
 	t.Helper()
+
 	dir := os.Getenv("SMOKE_OUT")
 	if dir == "" {
 		return
 	}
+
 	var r rect
 	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
 	w, h := int(r.Right-r.Left), int(r.Bottom-r.Top)
 
 	screen, _, _ := procGetDC.Call(0)
 	defer procReleaseDC.Call(0, screen)
+
 	mem, _, _ := procCreateCompatibleDC.Call(screen)
 	defer procDeleteDC.Call(mem)
+
 	bmp, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
 	defer procDeleteObject.Call(bmp)
+
 	old, _, _ := procSelectObject.Call(mem, bmp)
 	// Flag 0 makes the window paint itself into mem (WM_PRINT). The DWM
 	// copy PW_RENDERFULLCONTENT would read is never drawn for an
@@ -384,13 +452,19 @@ func saveScreenshot(t *testing.T, hwnd uintptr, name string) {
 	for i := 0; i < len(pix); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 0xFF // BGRA -> RGBA
 	}
-	f, err := os.Create(filepath.Join(dir, name))
+
+	f, err := os.Create(filepath.Join(dir, name)) //nolint:gosec // G304: SMOKE_OUT is set by task smoke
 	if err != nil {
 		t.Errorf("save screenshot: %v", err)
+
 		return
 	}
-	defer f.Close()
+
 	if err := png.Encode(f, img); err != nil {
+		t.Errorf("save screenshot: %v", err)
+	}
+
+	if err := f.Close(); err != nil {
 		t.Errorf("save screenshot: %v", err)
 	}
 }

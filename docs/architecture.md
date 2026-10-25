@@ -35,8 +35,9 @@ COM の呼び出しや構造体の配置が x64 の ABI を前提にしている
 
 `go vet` は、OS が管理する(GC の対象外の)メモリを読む箇所(フックの `KBDLLHOOKSTRUCT`、COM の vtable、BSTR)で、`possible misuse of unsafe.Pointer` を報告します。
 これらは誤検知なので、`task vet` は `-unsafeptr=false` を付けています。
-golangci-lint の errcheck も、戻り値を確認していない `proc.Call` をすべて報告します。
-このコードは、失敗によって動作が変わる箇所でだけ、戻り値を確認しています。
+golangci-lint(`task lint`)は、すべての linter を有効にしたうえで、このコードの性質に合わないものだけを無効にしています(理由は `.golangci.yml` のコメントにあります)。
+例えば、Win32 の `proc.Call` は errcheck の対象外にしています。このコードは、失敗によって動作が変わる箇所でだけ、戻り値を確認しているためです。
+Windows 専用のファイルを含めて検査するため、`GOOS=windows` で実行します。
 
 ## スレッド
 

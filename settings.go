@@ -2,6 +2,7 @@
 
 // Persistence for settings: one registry key under HKCU, so saving needs no
 // admin rights and no file location to agree on.
+
 package main
 
 import (
@@ -31,8 +32,10 @@ func loadSettings() settings {
 		if s, err := unmarshalSettings(v); err == nil {
 			return s
 		}
+
 		return defaultSettings()
 	}
+
 	return loadLegacySettings()
 }
 
@@ -41,17 +44,21 @@ func loadSettings() settings {
 func loadLegacySettings() settings {
 	s := defaultSettings()
 	b := s.Bindings
+
 	if v, ok := regGetString(settingsKeyPath, "Prefix"); ok {
 		if p, err := parseHotkeyPrefix(v); err == nil {
 			b.Prefix = p
 		}
 	}
+
 	if b.validate() == nil {
 		s.Bindings = b
 	}
+
 	if v, ok := regGetDWORD(settingsKeyPath, "AutoOff"); ok {
 		s.AutoOff = v != 0
 	}
+
 	return s
 }
 
@@ -65,6 +72,7 @@ func saveSettings(s settings) error {
 func applySettings(s settings) {
 	b := s.Bindings
 	activeBindings.Store(&b)
+
 	autoOff = s.AutoOff
 	rules = s.Rules
 }
@@ -76,20 +84,23 @@ func currentSettings() settings {
 func regSetString(subKey, name, value string) error {
 	data, err := syscall.UTF16FromString(value)
 	if err != nil {
-		return err
+		return fmt.Errorf("registry value %s: %w", name, err)
 	}
+
 	return regSetValue(subKey, name, regSZ, unsafe.Pointer(&data[0]), uint32(len(data)*2))
 }
 
 func regSetValue(subKey, name string, typ uint32, data unsafe.Pointer, size uint32) error {
 	subKeyPtr, err := syscall.UTF16PtrFromString(subKey)
 	if err != nil {
-		return err
+		return fmt.Errorf("registry key %s: %w", subKey, err)
 	}
+
 	namePtr, err := syscall.UTF16PtrFromString(name)
 	if err != nil {
-		return err
+		return fmt.Errorf("registry value %s: %w", name, err)
 	}
+
 	var hKey uintptr
 	if ret, _, _ := procRegCreateKeyExW.Call(
 		uintptr(hkeyCurrentUser),
@@ -100,7 +111,7 @@ func regSetValue(subKey, name string, typ uint32, data unsafe.Pointer, size uint
 		uintptr(unsafe.Pointer(&hKey)),
 		0,
 	); ret != 0 {
-		return fmt.Errorf("RegCreateKeyExW failed: error %d", ret)
+		return fmt.Errorf("RegCreateKeyExW: %w", syscall.Errno(ret))
 	}
 	defer procRegCloseKey.Call(hKey)
 
@@ -112,8 +123,9 @@ func regSetValue(subKey, name string, typ uint32, data unsafe.Pointer, size uint
 		uintptr(data),
 		uintptr(size),
 	); ret != 0 {
-		return fmt.Errorf("RegSetValueExW failed: error %d", ret)
+		return fmt.Errorf("RegSetValueExW: %w", syscall.Errno(ret))
 	}
+
 	return nil
 }
 
@@ -123,20 +135,25 @@ func regGetString(subKey, name string) (string, bool) {
 	if !regGetValue(subKey, name, rrfRtRegSZ, nil, &size) {
 		return "", false
 	}
+
 	buf := make([]uint16, size/2+1)
+
 	size = uint32(len(buf) * 2)
 	if !regGetValue(subKey, name, rrfRtRegSZ, unsafe.Pointer(&buf[0]), &size) {
 		return "", false
 	}
+
 	return syscall.UTF16ToString(buf), true
 }
 
 func regGetDWORD(subKey, name string) (uint32, bool) {
 	var v uint32
+
 	size := uint32(4)
 	if !regGetValue(subKey, name, rrfRtRegDWORD, unsafe.Pointer(&v), &size) {
 		return 0, false
 	}
+
 	return v, true
 }
 
@@ -145,10 +162,12 @@ func regGetValue(subKey, name string, flags uint32, data unsafe.Pointer, size *u
 	if err != nil {
 		return false
 	}
+
 	namePtr, err := syscall.UTF16PtrFromString(name)
 	if err != nil {
 		return false
 	}
+
 	ret, _, _ := procRegGetValueW.Call(
 		uintptr(hkeyCurrentUser),
 		uintptr(unsafe.Pointer(subKeyPtr)),
@@ -158,5 +177,6 @@ func regGetValue(subKey, name string, flags uint32, data unsafe.Pointer, size *u
 		uintptr(data),
 		uintptr(unsafe.Pointer(size)),
 	)
+
 	return ret == 0
 }

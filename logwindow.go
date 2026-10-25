@@ -5,6 +5,7 @@
 // kills every process attached to it, i.e. the resident hook, and with
 // Windows Terminal as the default console host the console's close button
 // may not even be disableable. Closing this window only turns logging off.
+
 package main
 
 import (
@@ -77,6 +78,7 @@ func logLine(s string) {
 	if debug {
 		fmt.Println(s)
 	}
+
 	if logEdit != 0 {
 		appendLogText(s + "\r\n")
 	}
@@ -85,19 +87,20 @@ func logLine(s string) {
 func toggleLogWindow() {
 	if logWindow != 0 {
 		procDestroyWindow.Call(logWindow)
+
 		return
 	}
+
 	if err := openLogWindow(); err != nil {
 		return
 	}
+
 	logLine("sayuw-ime: logging pressed keys. " + formatTrayTooltip(*activeBindings.Load(), uiTextEN))
 }
 
 func openLogWindow() error {
-	className, err := syscall.UTF16PtrFromString("SayuwIMELogWindow")
-	if err != nil {
-		return err
-	}
+	className := utf16Ptr("SayuwIMELogWindow")
+
 	if !logWindowClassRegistered {
 		cursor, _, _ := procLoadCursorW.Call(0, idcArrow)
 		wc := wndClassExW{
@@ -108,21 +111,22 @@ func openLogWindow() error {
 			HbrBackground: colorWindow + 1,
 			LpszClassName: className,
 		}
+
 		wc.CbSize = uint32(unsafe.Sizeof(wc))
 		if ret, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); ret == 0 {
 			return fmt.Errorf("RegisterClassExW: %w", err)
 		}
+
 		logWindowClassRegistered = true
 	}
 
-	title, err := syscall.UTF16PtrFromString(ui.LogTitle)
-	if err != nil {
-		return err
-	}
+	title := utf16Ptr(ui.LogTitle)
+
 	x, y := cwUseDefault, cwUseDefault
 	if offscreenWindows {
 		x, y = offscreenXY, offscreenXY
 	}
+
 	hwnd, _, err := procCreateWindowExW.Call(
 		windowExStyle(),
 		uintptr(unsafe.Pointer(className)),
@@ -136,9 +140,12 @@ func openLogWindow() error {
 	if hwnd == 0 {
 		return fmt.Errorf("CreateWindowExW: %w", err)
 	}
+
 	logWindow = hwnd
+
 	syncLogKeys()
 	showWindow(hwnd)
+
 	return nil
 }
 
@@ -157,14 +164,17 @@ func windowExStyle() uintptr {
 	if offscreenWindows {
 		return wsExToolWindow
 	}
+
 	return 0
 }
 
 func showWindow(hwnd uintptr) {
 	if offscreenWindows {
 		procShowWindow.Call(hwnd, swShowNoActivate)
+
 		return
 	}
+
 	procShowWindow.Call(hwnd, swShow)
 	procSetForegroundWindow.Call(hwnd)
 }
@@ -188,12 +198,14 @@ func logWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 		// 0 lifts the edit control's default ~32K-character cap;
 		// maxLogLines bounds it instead.
 		procSendMessageW.Call(logEdit, emSetLimitText, 0, 0)
+
 		return 0
 
 	case wmSize:
 		if logEdit != 0 {
 			procMoveWindow.Call(logEdit, 0, 0, lParam&0xFFFF, (lParam>>16)&0xFFFF, 1)
 		}
+
 		return 0
 
 	case wmSetFocus:
@@ -202,15 +214,19 @@ func logWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) ui
 		if logEdit != 0 {
 			procSetFocus.Call(logEdit)
 		}
+
 		return 0
 
 	case wmDestroy:
 		logWindow, logEdit = 0, 0
+
 		syncLogKeys()
+
 		return 0
 	}
 
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+
 	return ret
 }
 
@@ -221,6 +237,7 @@ func appendLogText(text string) {
 		cut, _, _ := procSendMessageW.Call(logEdit, emLineIndex, lines-maxLogLines, 0)
 		replaceLogSelection(0, cut, "")
 	}
+
 	end, _, _ := procGetWindowTextLengthW.Call(logEdit)
 	replaceLogSelection(end, end, text)
 	procSendMessageW.Call(logEdit, emScrollCaret, 0, 0)
@@ -231,6 +248,7 @@ func replaceLogSelection(start, end uintptr, text string) {
 	if err != nil {
 		return
 	}
+
 	procSendMessageW.Call(logEdit, emSetSel, start, end)
 	procSendMessageW.Call(logEdit, emReplaceSel, 0, uintptr(unsafe.Pointer(p)))
 }

@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -136,11 +137,13 @@ func main() {
 	// hook.go).
 	runtime.LockOSThread()
 	attachParentConsole()
+
 	langID, _, _ := procGetUserDefaultUILanguage.Call()
 	ui = uiTextFor(uint16(langID))
 
 	flag.BoolVar(&debug, "debug", false,
 		"print pressed keys, IME requests and focus changes to this terminal (default: silent)")
+
 	startup := flag.Bool("startup", false,
 		"register sayuw-ime to run automatically at Windows login, then start it")
 	uninstall := flag.Bool("uninstall", false,
@@ -159,14 +162,17 @@ func main() {
 	flag.Parse()
 
 	var passed []flagValue
+
 	flag.Visit(func(f *flag.Flag) {
 		passed = append(passed, flagValue{f.Name, f.Value.String()})
 	})
+
 	s, err := resolveSettings(loadSettings(), passed)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sayuw-ime:", err)
 		os.Exit(2)
 	}
+
 	applySettings(s)
 	syncLogKeys()
 
@@ -174,7 +180,9 @@ func main() {
 		if err := unregisterStartup(); err != nil {
 			fatalf("failed to remove the startup entry: %v", err)
 		}
+
 		fmt.Println("sayuw-ime: removed from Windows login startup")
+
 		return
 	}
 
@@ -182,9 +190,12 @@ func main() {
 		if err := registerStartup(); err != nil {
 			fatalf("failed to register the startup entry: %v", err)
 		}
+
 		fmt.Println("sayuw-ime: registered to run automatically at Windows login")
+
 		if len(visitedFlagArgs("startup", "uninstall", "debug", "foreground")) > 0 {
-			fmt.Println("sayuw-ime: options given here apply to this run only; save them in the tray menu's Settings to keep them at login")
+			fmt.Println("sayuw-ime: options given here apply to this run only; " +
+				"save them in the tray menu's Settings to keep them at login")
 		}
 	}
 
@@ -193,10 +204,13 @@ func main() {
 	if !foreground && !debug && os.Getenv(detachedEnvVar) == "" {
 		if instanceRunning() {
 			handOff()
+
 			return
 		}
-		startInBackground()
-		return
+
+		// Returning an exit code (rather than exiting inside) lets its
+		// deferred handle cleanup run.
+		os.Exit(startInBackground())
 	}
 
 	run()
@@ -211,9 +225,11 @@ func run() {
 		// Two hooks would each act on every hotkey, so a second launch
 		// hands over to the first instead of running alongside it.
 		handOff()
+
 		if os.Getenv(detachedEnvVar) != "" {
 			os.Exit(exitHandedOff)
 		}
+
 		return
 	}
 
@@ -221,18 +237,22 @@ func run() {
 	if err := initTray(hInstance); err != nil {
 		fatalf("failed to create the tray window: %v", err)
 	}
+
 	if err := initFocusWatch(); err != nil {
 		fatalf("failed to watch focus changes: %v", err)
 	}
+
 	if err := startHookThread(hInstance); err != nil {
 		fatalf("failed to start the keyboard hook: %v", err)
 	}
+
 	setStartupEvent("ready")
 
 	if debug {
 		fmt.Println("sayuw-ime: running. Press Ctrl+C in this window to stop.")
 		fmt.Println(formatTrayTooltip(*activeBindings.Load(), uiTextEN))
 	}
+
 	pumpMessages(func() uintptr { return settingsWindow })
 }
 
@@ -246,6 +266,7 @@ func pumpMessages(dialog func() uintptr) {
 		if int32(ret) <= 0 {
 			return
 		}
+
 		if dialog != nil {
 			if d := dialog(); d != 0 {
 				if ret, _, _ := procIsDialogMessageW.Call(d, uintptr(unsafe.Pointer(&m))); ret != 0 {
@@ -253,6 +274,7 @@ func pumpMessages(dialog func() uintptr) {
 				}
 			}
 		}
+
 		procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
@@ -266,15 +288,19 @@ func pumpMessages(dialog func() uintptr) {
 func attachParentConsole() {
 	if h, _, _ := procGetStdHandle.Call(stdOutputHandle); h != 0 && h != uintptr(syscall.InvalidHandle) {
 		haveOutput = true
+
 		return
 	}
+
 	if ret, _, _ := procAttachConsole.Call(attachParentProcess); ret != 0 {
 		if f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0); err == nil {
 			os.Stdout, os.Stderr = f, f
 			haveOutput = true
+
 			return
 		}
 	}
+
 	if f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0); err == nil {
 		os.Stdout, os.Stderr = f, f
 	}
@@ -291,8 +317,9 @@ func fatalf(format string, args ...any) {
 		fmt.Fprintln(os.Stderr, text)
 		os.Exit(1)
 	}
+
 	setStartupEvent("failed")
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(utf16Ptr(text))), uintptr(unsafe.Pointer(utf16Ptr("sayuw-ime"))), mbIconError)
+	showError(0, text)
 	os.Exit(1)
 }
 
@@ -301,6 +328,7 @@ func utf16Ptr(s string) *uint16 {
 	if err != nil {
 		p, _ = syscall.UTF16PtrFromString("")
 	}
+
 	return p
 }
 
@@ -309,7 +337,9 @@ func instanceRunning() bool {
 	if h == 0 {
 		return false
 	}
+
 	syscall.CloseHandle(syscall.Handle(h))
+
 	return true
 }
 
@@ -332,8 +362,10 @@ func openRunningInstanceSettings() bool {
 		if hwnd, _, _ = procFindWindowW.Call(uintptr(unsafe.Pointer(utf16Ptr(trayWindowClass))), 0); hwnd != 0 {
 			break
 		}
+
 		time.Sleep(100 * time.Millisecond)
 	}
+
 	if hwnd == 0 {
 		return false
 	}
@@ -342,6 +374,7 @@ func openRunningInstanceSettings() bool {
 	// behind whatever is in front.
 	procAllowSetForegroundWindow.Call(uintptr(windowPID(hwnd)))
 	ret, _, _ := procPostMessageW.Call(hwnd, wmOpenSettings, 0, 0)
+
 	return ret != 0
 }
 
@@ -350,12 +383,15 @@ func openRunningInstanceSettings() bool {
 // keeps this run's overrides.
 func visitedFlagArgs(skip ...string) []string {
 	var args []string
+
 	flag.Visit(func(f *flag.Flag) {
 		if slices.Contains(skip, f.Name) {
 			return
 		}
+
 		args = append(args, fmt.Sprintf("-%s=%s", f.Name, f.Value.String()))
 	})
+
 	return args
 }
 
@@ -365,60 +401,77 @@ func visitedFlagArgs(skip ...string) []string {
 // shares that terminal's console and dies with it, so surviving the
 // terminal requires handing over to a detached child rather than any flag
 // on this process.
-func startInBackground() {
+func startInBackground() int {
 	exePath, err := os.Executable()
 	if err != nil {
 		fatalf("failed to resolve the executable path: %v", err)
 	}
+
 	prefix := `Local\sayuw-ime-` + strconv.Itoa(os.Getpid())
+
 	var events [2]uintptr // ready, failed
+
 	for i, kind := range []string{"ready", "failed"} {
 		h, _, err := procCreateEventW.Call(0, 1, 0, uintptr(unsafe.Pointer(utf16Ptr(prefix+"-"+kind))))
 		if h == 0 {
 			fatalf("failed to create the startup event: %v", err)
 		}
 		defer syscall.CloseHandle(syscall.Handle(h))
+
 		events[i] = h
 	}
 
-	cmd := exec.Command(exePath, visitedFlagArgs("startup", "uninstall")...)
+	// The child must outlive this process, so its context is never canceled.
+	//nolint:gosec // G204: relaunches this same executable, with this run's own flags
+	cmd := exec.CommandContext(context.Background(), exePath, visitedFlagArgs("startup", "uninstall")...)
+
 	cmd.Env = append(os.Environ(), detachedEnvVar+"=1", eventsEnvVar+"="+prefix)
+
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGroup}
 	if err := cmd.Start(); err != nil {
 		fatalf("failed to start in the background: %v", err)
 	}
+
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
 	pid := cmd.Process.Pid
+
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		ret, _, _ := procWaitForMultipleObjects.Call(2, uintptr(unsafe.Pointer(&events[0])), 0, 100)
 		switch ret {
 		case waitObject0:
 			fmt.Printf("sayuw-ime: running in the background (pid %d); quit it from the tray icon's menu\n", pid)
-			return
+
+			return 0
 		case waitObject0 + 1:
 			fmt.Fprintln(os.Stderr, "sayuw-ime: the background copy failed to start; it shows the reason in a message box")
-			os.Exit(1)
+
+			return 1
 		case waitTimeout:
 		default:
 			fatalf("failed to wait for the background copy")
 		}
+
 		select {
 		case err := <-exited:
 			var exitErr *exec.ExitError
 			if errors.As(err, &exitErr) && exitErr.ExitCode() == exitHandedOff {
 				// Another launch got there first; this copy handed over.
 				fmt.Println("sayuw-ime: already running; opened its settings")
-				return
+
+				return 0
 			}
+
 			fatalf("the background copy exited during startup (%v)", err)
 		default:
 		}
 	}
+
 	fmt.Fprintf(os.Stderr, "sayuw-ime: started in the background (pid %d), but it hasn't reported being ready\n", pid)
-	os.Exit(1)
+
+	return 1
 }
 
 // setStartupEvent tells the launching copy (see startInBackground) how
@@ -428,6 +481,7 @@ func setStartupEvent(kind string) {
 	if prefix == "" {
 		return
 	}
+
 	if h, _, _ := procOpenEventW.Call(eventModifyState, 0, uintptr(unsafe.Pointer(utf16Ptr(prefix+"-"+kind)))); h != 0 {
 		procSetEvent.Call(h)
 		syscall.CloseHandle(syscall.Handle(h))
@@ -445,13 +499,16 @@ func registerStartup() error {
 	if err != nil {
 		return fmt.Errorf("resolve executable path: %w", err)
 	}
+
 	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
 		exePath = resolved
 	}
+
 	cmd, err := runCommand(exePath)
 	if err != nil {
 		return err
 	}
+
 	return regSetString(runKeyPath, runValueName, cmd)
 }
 
@@ -459,6 +516,7 @@ func registerStartup() error {
 // exists, i.e. whether the settings window's login checkbox starts checked.
 func isStartupRegistered() bool {
 	_, ok := regGetString(runKeyPath, runValueName)
+
 	return ok
 }
 
@@ -471,7 +529,8 @@ func unregisterStartup() error {
 		uintptr(unsafe.Pointer(utf16Ptr(runValueName))),
 	)
 	if ret != 0 && ret != errorFileNotFound {
-		return fmt.Errorf("RegDeleteKeyValueW failed: error %d", ret)
+		return fmt.Errorf("RegDeleteKeyValueW: %w", syscall.Errno(ret))
 	}
+
 	return nil
 }

@@ -24,9 +24,11 @@ func TestBuildKeyLParam(t *testing.T) {
 			if got&1 == 0 {
 				t.Errorf("repeat count bit not set: %#x", got)
 			}
+
 			if got&tt.wantMask == 0 {
 				t.Errorf("scan code bits missing: got %#x, want mask %#x", got, tt.wantMask)
 			}
+
 			gotExtBit := got&(1<<24) != 0
 			if gotExtBit != tt.wantExtBit {
 				t.Errorf("extended bit = %v, want %v", gotExtBit, tt.wantExtBit)
@@ -72,7 +74,9 @@ func desktopSwitch() keyStep                { return keyStep{reset: true} }
 func TestHotkeyMachine(t *testing.T) {
 	ctrl := modState{Ctrl: true}
 	ctrlWin := modState{Ctrl: true, Win: true}
+
 	const vkA, vkRight, vkS = 0x41, 0x27, 0x53
+
 	alt := bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRMenu}
 
 	tests := []struct {
@@ -170,8 +174,11 @@ func TestHotkeyMachine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var m hotkeyMachine
-			var got []keyVerdict
+			var (
+				m   hotkeyMachine
+				got []keyVerdict
+			)
+
 			for _, s := range tt.steps {
 				switch {
 				case s.reset:
@@ -184,6 +191,7 @@ func TestHotkeyMachine(t *testing.T) {
 					m.keyDown(s.vk, s.mods, tt.b)
 				}
 			}
+
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("key-up verdicts = %+v, want %+v", got, tt.want)
 			}
@@ -233,9 +241,11 @@ func TestParseHotkeyPrefix(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("parseHotkeyPrefix(%q) error = %v, wantErr %v", tt.in, err, tt.wantErr)
 			}
+
 			if !tt.wantErr && got != tt.want {
 				t.Errorf("parseHotkeyPrefix(%q) = %v, want %v", tt.in, got, tt.want)
 			}
+
 			if !tt.wantErr && !strings.EqualFold(hotkeyPrefixName(got), tt.in) {
 				t.Errorf("hotkeyPrefixName(%v) = %q, want it to round-trip %q", got, hotkeyPrefixName(got), tt.in)
 			}
@@ -249,10 +259,12 @@ func TestParseHotkeyKey(t *testing.T) {
 		if err != nil || got != k.VK {
 			t.Errorf("parseHotkeyKey(%q) = %#x, %v; want %#x", k.Name, got, err, k.VK)
 		}
+
 		if hotkeyKeyName(k.VK) != k.Name {
 			t.Errorf("hotkeyKeyName(%#x) = %q, want %q", k.VK, hotkeyKeyName(k.VK), k.Name)
 		}
 	}
+
 	if _, err := parseHotkeyKey("apps"); err == nil {
 		t.Error("parseHotkeyKey(\"apps\") succeeded, want error")
 	}
@@ -260,6 +272,7 @@ func TestParseHotkeyKey(t *testing.T) {
 
 func TestFormatTrayTooltip(t *testing.T) {
 	alts := bindings{Prefix: prefixNone, OffKey: vkLMenu, OnKey: vkRMenu}
+
 	tests := []struct {
 		b    bindings
 		t    uiText
@@ -289,6 +302,7 @@ func TestUITextComplete(t *testing.T) {
 				t.Errorf("%s: %s is empty", name, v.Type().Field(i).Name)
 			}
 		}
+
 		for _, k := range hotkeyKeys {
 			if ui.KeyLabels[k.VK] == "" {
 				t.Errorf("%s: no label for key %s", name, k.Name)
@@ -319,13 +333,16 @@ func TestLocalizeError(t *testing.T) {
 	if got, want := localizeError(conflict, uiTextJA), "右 Alt は修飾キー Alt と組み合わせられません。"; got != want {
 		t.Errorf("localizeError(conflict, ja) = %q, want %q", got, want)
 	}
+
 	if got, want := conflict.Error(), "Right Alt can't be combined with the Alt modifier."; got != want {
 		t.Errorf("conflict.Error() = %q, want %q", got, want)
 	}
+
 	_, badRule := parseAddressBars("chrome.exe")
 	if got := localizeError(badRule, uiTextJA); !strings.Contains(got, `"chrome.exe"`) || !strings.Contains(got, "形式") {
 		t.Errorf("localizeError(badRule, ja) = %q", got)
 	}
+
 	if got := localizeError(errSameKey, uiTextJA); got != uiTextJA.SameKey {
 		t.Errorf("localizeError(errSameKey, ja) = %q", got)
 	}
@@ -375,7 +392,9 @@ func TestFormatFocusLog(t *testing.T) {
 
 func TestShouldForceIMEOff(t *testing.T) {
 	const chromeUI = "Chrome_WidgetWin_1"
+
 	r := defaultAutoOffRules()
+
 	tests := []struct {
 		name    string
 		prevExe string
@@ -394,15 +413,22 @@ func TestShouldForceIMEOff(t *testing.T) {
 		{"chrome address bar, en", "chrome.exe", "chrome.exe", chromeUI, roleSystemText, "Address and search bar", true},
 		{"chrome address bar again", "chrome.exe", "chrome.exe", chromeUI, roleSystemText, "アドレス検索バー", true},
 		{"chrome find bar", "chrome.exe", "chrome.exe", chromeUI, roleSystemText, "検索", false},
-		{"web page text box named like the address bar", "chrome.exe", "chrome.exe", chromiumPageClass, roleSystemText, "アドレス検索バー", false},
-		{"chrome window", "WindowsTerminal.exe", "chrome.exe", chromeUI, 9, "Top Comments | Hacker News - Google Chrome", false},
+		{
+			"web page text box named like the address bar",
+			"chrome.exe", "chrome.exe", chromiumPageClass, roleSystemText, "アドレス検索バー", false,
+		},
+		{
+			"chrome window",
+			"WindowsTerminal.exe", "chrome.exe", chromeUI, 9, "Top Comments | Hacker News - Google Chrome", false,
+		},
 		{"address bar name in another app", "chrome.exe", "msedge.exe", chromeUI, roleSystemText, "アドレス検索バー", false},
 		{"unrelated app", "chrome.exe", "notepad.exe", "Edit", roleSystemText, "", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := r.shouldForceIMEOff(tt.prevExe, tt.exe, tt.class, tt.role, tt.accName); got != tt.want {
-				t.Errorf("shouldForceIMEOff(%q, %q, %q, %d, %q) = %v, want %v", tt.prevExe, tt.exe, tt.class, tt.role, tt.accName, got, tt.want)
+				t.Errorf("shouldForceIMEOff(%q, %q, %q, %d, %q) = %v, want %v",
+					tt.prevExe, tt.exe, tt.class, tt.role, tt.accName, got, tt.want)
 			}
 		})
 	}
@@ -410,6 +436,7 @@ func TestShouldForceIMEOff(t *testing.T) {
 
 func TestFocusNeedsAccessible(t *testing.T) {
 	r := defaultAutoOffRules()
+
 	tests := []struct {
 		exe, class string
 		want       bool
@@ -432,6 +459,7 @@ func TestParseAddressBars(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want := []addressBarRule{
 		{"chrome.exe", "アドレス検索バー"},
 		{"msedge.exe", "Address and search bar"},
@@ -440,9 +468,11 @@ func TestParseAddressBars(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseAddressBars() = %+v, want %+v", got, want)
 	}
+
 	if again, _ := parseAddressBars(formatAddressBars(got)); !reflect.DeepEqual(again, got) {
 		t.Errorf("formatAddressBars doesn't round-trip: %+v", again)
 	}
+
 	for _, bad := range []string{"chrome.exe", "chrome.exe:", ": name"} {
 		if _, err := parseAddressBars(bad); err == nil {
 			t.Errorf("parseAddressBars(%q) succeeded, want error", bad)
@@ -452,10 +482,12 @@ func TestParseAddressBars(t *testing.T) {
 
 func TestParseTerminals(t *testing.T) {
 	got := parseTerminals(" WindowsTerminal.exe \r\n\r\nmintty.exe\n")
+
 	want := []string{"WindowsTerminal.exe", "mintty.exe"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseTerminals() = %q, want %q", got, want)
 	}
+
 	if again := parseTerminals(formatTerminals(got)); !reflect.DeepEqual(again, got) {
 		t.Errorf("formatTerminals doesn't round-trip: %q", again)
 	}
@@ -465,8 +497,10 @@ func TestSettingsApplyFlag(t *testing.T) {
 	with := func(f func(*settings)) settings {
 		s := defaultSettings()
 		f(&s)
+
 		return s
 	}
+
 	tests := []struct {
 		name, flag, value string
 		want              settings
@@ -485,10 +519,12 @@ func TestSettingsApplyFlag(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := defaultSettings()
+
 			err := s.applyFlag(tt.flag, tt.value)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("applyFlag(%q, %q) error = %v, wantErr %v", tt.flag, tt.value, err, tt.wantErr)
 			}
+
 			if !reflect.DeepEqual(s, tt.want) {
 				t.Errorf("applyFlag(%q, %q) = %+v, want %+v", tt.flag, tt.value, s, tt.want)
 			}
@@ -505,6 +541,7 @@ func TestRunCommand(t *testing.T) {
 	if _, err := runCommand(`C:\` + strings.Repeat("あ", 90) + `\sayuw-ime.exe`); err != nil {
 		t.Errorf("runCommand() with a 90-character Japanese path: %v", err)
 	}
+
 	if _, err := runCommand(`C:\` + strings.Repeat("x", 300) + `.exe`); err == nil {
 		t.Error("runCommand() with a 300+ character path succeeded, want error")
 	}
@@ -516,10 +553,12 @@ func TestSettingsRoundTrip(t *testing.T) {
 	s.AutoOff = false
 	s.Rules.Terminals = []string{}
 	s.Rules.AddressBars = append(s.Rules.AddressBars, addressBarRule{"msedge.exe", "アドレスと検索バー"})
+
 	got, err := unmarshalSettings(marshalSettings(s))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !reflect.DeepEqual(got, s) {
 		t.Errorf("round trip = %+v, want %+v", got, s)
 	}
@@ -528,17 +567,22 @@ func TestSettingsRoundTrip(t *testing.T) {
 func TestClearedRuleListsStayCleared(t *testing.T) {
 	s := defaultSettings()
 	s.Rules.Terminals = parseTerminals("")
+
 	bars, err := parseAddressBars(" \r\n")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	s.Rules.AddressBars = bars
+
 	got, err := unmarshalSettings(marshalSettings(s))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(got.Rules.Terminals) != 0 || len(got.Rules.AddressBars) != 0 {
-		t.Errorf("after save and load: %d terminals, %d address bars; want both cleared", len(got.Rules.Terminals), len(got.Rules.AddressBars))
+		t.Errorf("after save and load: %d terminals, %d address bars; want both cleared",
+			len(got.Rules.Terminals), len(got.Rules.AddressBars))
 	}
 }
 
@@ -558,6 +602,7 @@ func TestUnmarshalSettingsAutoOffDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unmarshalSettings(%s): %v", tt.json, err)
 		}
+
 		if got.AutoOff != tt.want {
 			t.Errorf("unmarshalSettings(%s).AutoOff = %v, want %v", tt.json, got.AutoOff, tt.want)
 		}
@@ -574,6 +619,7 @@ func TestUnmarshalSettingsFallsBack(t *testing.T) {
 	if want := defaultSettings(); !reflect.DeepEqual(got, want) {
 		t.Errorf("unmarshalSettings() = %+v, want %+v", got, want)
 	}
+
 	if _, err := unmarshalSettings("not json"); err == nil {
 		t.Error("unmarshalSettings(\"not json\") succeeded, want error")
 	}
@@ -594,10 +640,12 @@ func TestResolveSettings(t *testing.T) {
 	t.Run("a flag overrides only its own setting", func(t *testing.T) {
 		got, err := resolveSettings(saved, []flagValue{{"auto-off", "false"}, {"debug", "true"}})
 		want := saved
+
 		want.AutoOff = false
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("resolveSettings() = %+v, %v; want %+v", got, err, want)
 		}
+
 		if !saved.AutoOff {
 			t.Error("resolveSettings modified the saved settings it was given")
 		}
@@ -611,6 +659,7 @@ func TestResolveSettings(t *testing.T) {
 	t.Run("flags fixing each other's clash are fine together", func(t *testing.T) {
 		got, err := resolveSettings(saved, []flagValue{{"prefix", "alt"}, {"off-key", "lwin"}, {"on-key", "rwin"}})
 		want := saved
+
 		want.Bindings = bindings{Prefix: prefixAlt, OffKey: vkLWin, OnKey: vkRWin}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("resolveSettings() = %+v, %v; want %+v", got, err, want)
@@ -626,10 +675,12 @@ func TestRulesCopiedFromLogLoseQuotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want := []addressBarRule{{"msedge.exe", "アドレスと検索バー"}, {"chrome.exe", "Address and search bar"}}
 	if !reflect.DeepEqual(bars, want) {
 		t.Errorf("parseAddressBars() = %+v, want %+v", bars, want)
 	}
+
 	if got := parseTerminals(`"mintty.exe"`); !reflect.DeepEqual(got, []string{"mintty.exe"}) {
 		t.Errorf("parseTerminals() = %q, want [mintty.exe]", got)
 	}
@@ -647,10 +698,12 @@ func TestRuleCopiedFromLogWithEscapes(t *testing.T) {
 	name := `Search "web" \ more`
 	logged := formatFocusLog("browser.exe", "C", "R", name)
 	_, quoted, _ := strings.Cut(logged, "name=")
+
 	bars, err := parseAddressBars("browser.exe: " + quoted)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if want := []addressBarRule{{"browser.exe", name}}; !reflect.DeepEqual(bars, want) {
 		t.Errorf("parseAddressBars(%q) = %+v, want %+v", quoted, bars, want)
 	}

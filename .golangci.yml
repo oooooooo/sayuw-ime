@@ -1,0 +1,63 @@
+# Like the author's other Go projects: every linter on, minus the ones
+# below that don't fit a program made of raw Win32 calls. Run it through
+# `task lint`, which sets GOOS=windows (most files are Windows-only).
+version: "2"
+
+linters:
+  default: all
+  disable:
+    - exhaustruct      # Win32 structs are filled in only where needed
+    - exhaustruct_v5   # (the same, under its newer name)
+    - forbidigo        # the CLI prints with fmt.Println on purpose
+    - gochecknoglobals # Win32 procs (LazyProc) and per-process state live in globals
+    - gomodguard       # deprecated, and there are no module dependencies to guard
+    - gosmopolitan     # Japanese strings are intended
+    - mnd              # Win32 constants and pixel layouts are numbers
+    - noinlineerr      # `if err := f(); err != nil` is idiomatic Go
+    - paralleltest     # smoke tests lock an OS thread; unit tests take milliseconds
+    - varnamelen       # Win32 conventions: hwnd, vk, ret, ...
+    - wsl              # deprecated; wsl_v5 replaces it
+
+  settings:
+    depguard:
+      rules:
+        main:
+          allow:
+            - $gostd
+    errcheck:
+      exclude-functions:
+        # Win32 calls return what the API returns; the code checks it where
+        # a failure changes what happens (see docs/architecture.md).
+        - (*syscall.LazyProc).Call
+        - syscall.CloseHandle # nothing useful to do if closing a handle fails
+    gosec:
+      excludes:
+        - G103 # unsafe is how Win32 structs and callbacks are reached
+        - G104 # unchecked errors: errcheck covers these, with the exclusions above
+        - G115 # conversions between Win32 handles, flags and Go integers
+    govet:
+      disable:
+        # Reading OS-owned, non-GC memory (KBDLLHOOKSTRUCT, COM vtables,
+        # BSTRs) through unsafe.Pointer is the point there; same as
+        # `task vet`'s -unsafeptr=false.
+        - unsafeptr
+    funlen:
+      # Creating a Win32 window and its controls is long and linear.
+      lines: 80
+      statements: 50
+    cyclop:
+      # Window procedures are one switch over message types.
+      max-complexity: 15
+    nestif:
+      min-complexity: 12
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - goconst # literal test data reads better inline
+          - funlen  # table-driven tests are long by nature
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,10 +1,12 @@
 //go:build windows
 
 // Opening and closing another app's IME.
+
 package main
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 	"unsafe"
 )
@@ -55,12 +57,14 @@ func setIMEOpenStatus(open bool) imeResult {
 	// belong to another thread than the frame in front, so the target is
 	// the focused window rather than the foreground one.
 	target := fg
-	threadID, _, _ := procGetWindowThreadProcessId.Call(fg, 0)
+	threadID, _, _ := procGetWindowThreadProcessID.Call(fg, 0)
 	info := guiThreadInfo{}
+
 	info.CbSize = uint32(unsafe.Sizeof(info))
 	if ret, _, _ := procGetGUIThreadInfo.Call(threadID, uintptr(unsafe.Pointer(&info))); ret != 0 && info.HwndFocus != 0 {
 		target = info.HwndFocus
 	}
+
 	imeWnd, _, _ := procImmGetDefaultIMEWnd.Call(target)
 	if imeWnd == 0 {
 		return imeNoIMEWindow
@@ -70,31 +74,38 @@ func setIMEOpenStatus(open bool) imeResult {
 	if open {
 		openParam = 1
 	}
+
 	if _, err := sendIMEControl(imeWnd, imcSetOpenStatus, openParam); err != nil {
 		if errors.Is(err, syscall.Errno(errorAccessDenied)) {
 			return imeDenied
 		}
+
 		return imeTimedOut
 	}
+
 	state, err := sendIMEControl(imeWnd, imcGetOpenStatus, 0)
 	if err != nil {
 		return imeUnverified
 	}
+
 	if (state != 0) != open {
 		return imeNotApplied
 	}
+
 	return imeApplied
 }
 
 func sendIMEControl(imeWnd, command, param uintptr) (uintptr, error) {
 	var result uintptr
+
 	ret, _, err := procSendMessageTimeoutW.Call(
 		imeWnd, wmImeControl, command, param,
 		smtoAbortIfHung|smtoErrorOnExit, imeTimeoutMs,
 		uintptr(unsafe.Pointer(&result)),
 	)
 	if ret == 0 {
-		return 0, err
+		return 0, fmt.Errorf("SendMessageTimeoutW: %w", err)
 	}
+
 	return result, nil
 }

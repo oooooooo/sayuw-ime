@@ -61,8 +61,10 @@ var uiTextEN = uiText{
 	OK:              "OK",
 	Cancel:          "Cancel",
 
-	ElevatedTitle:   "sayuw-ime can't control this app",
-	ElevatedFormat:  "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. To use them there, run sayuw-ime as administrator from a folder only administrators can write to (see the README).",
+	ElevatedTitle: "sayuw-ime can't control this app",
+	ElevatedFormat: "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. " +
+		"To use them there, run sayuw-ime as administrator from a folder only administrators can write to " +
+		"(see the README).",
 	ElevatedSomeApp: "This app",
 
 	OpenSettingsFailed:  "Failed to open the settings window: %v",
@@ -101,8 +103,9 @@ var uiTextJA = uiText{
 	OK:              "OK",
 	Cancel:          "キャンセル",
 
-	ElevatedTitle:   "sayuw-ime はこのアプリを操作できません",
-	ElevatedFormat:  "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。使うには、管理者だけが書き込めるフォルダーに置いた sayuw-ime を管理者権限で起動してください(README 参照)。",
+	ElevatedTitle: "sayuw-ime はこのアプリを操作できません",
+	ElevatedFormat: "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。" +
+		"使うには、管理者だけが書き込めるフォルダーに置いた sayuw-ime を管理者権限で起動してください(README 参照)。",
 	ElevatedSomeApp: "このアプリ",
 
 	OpenSettingsFailed:  "設定画面を開けませんでした: %v",
@@ -126,15 +129,18 @@ func uiTextFor(langID uint16) uiText {
 	if langID&langIDPrimaryMask == langEnglish {
 		return uiTextEN
 	}
+
 	return uiTextJA
 }
 
 // localizeError renders an error from bindings.validate, parseAddressBars
 // or runCommand in the GUI's language, and any other error as is.
 func localizeError(err error, t uiText) string {
-	var conflict *prefixConflictError
-	var badRule *addressBarRuleError
-	var tooLong *runCommandTooLongError
+	var (
+		conflict *prefixConflictError
+		badRule  *addressBarRuleError
+		tooLong  *runCommandTooLongError
+	)
 	switch {
 	case errors.Is(err, errSameKey):
 		return t.SameKey
@@ -145,6 +151,7 @@ func localizeError(err error, t uiText) string {
 	case errors.As(err, &tooLong):
 		return fmt.Sprintf(t.RunCommandTooLong, tooLong.Len, maxRunCommandLen, tooLong.Path)
 	}
+
 	return err.Error()
 }
 
