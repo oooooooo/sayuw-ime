@@ -185,16 +185,22 @@ func regGetValue(subKey, name string, flags uint32, data unsafe.Pointer, size *u
 	return ret == 0
 }
 
-func registryKeyExists(subKey string) bool {
+// registryKeyMissing reports whether the HKCU key subKey doesn't exist.
+// Failing to open it for any other reason, such as access denied, is an
+// error rather than "missing": callers act on a missing key.
+func registryKeyMissing(subKey string) (bool, error) {
 	var hKey uintptr
 
 	ret, _, _ := procRegOpenKeyExW.Call(uintptr(hkeyCurrentUser), uintptr(unsafe.Pointer(utf16Ptr(subKey))),
 		0, regRead, uintptr(unsafe.Pointer(&hKey)))
-	if ret != 0 {
-		return false
+	switch ret {
+	case 0:
+		procRegCloseKey.Call(hKey)
+
+		return false, nil
+	case errorFileNotFound:
+		return true, nil
 	}
 
-	procRegCloseKey.Call(hKey)
-
-	return true
+	return false, fmt.Errorf("RegOpenKeyExW: %w", syscall.Errno(ret))
 }

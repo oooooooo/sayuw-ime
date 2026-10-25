@@ -89,6 +89,7 @@ IME への要求(他のアプリへの `SendMessageTimeout`)と MSAA の問い�
 - **`registerStartupOnFirstRun`:** 自動起動は既定でオンです。ただし、`Run` の値は設定とは別の場所なので、既定値を変えるだけでは登録されません。
   そこで、`%LOCALAPPDATA%\sayuw-ime` の exe が起動したときに、`HKCU\Software\sayuw-ime` のキーがまだなければ、初めての起動とみなして登録し、`FirstRunVersion` の値を書きます。
   一度でも使った利用者にはこのキーがあるので、自動起動をオフにした利用者の選択は変わりません。
+  キーを開けなかったとき(アクセス拒否など)は、キーがあるかもしれないので、登録しません(`registryKeyMissing`)。
   アンインストールでキーを消したあとに入れ直すと、もう一度登録します。
   `FirstRunVersion` だけがあるキーでは、`loadSettings` は既定の設定を返します(`Settings` の値がないため)。
 

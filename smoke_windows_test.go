@@ -352,8 +352,8 @@ func TestSmokeDeleteRegistryTree(t *testing.T) {
 		t.Errorf("%s still has its value", key)
 	}
 
-	if registryKeyExists(key) {
-		t.Errorf("%s still exists", key)
+	if missing, err := registryKeyMissing(key); err != nil || !missing {
+		t.Errorf("%s still exists (%v)", key, err)
 	}
 
 	if err := deleteRegistryTree(key); err != nil {
@@ -444,6 +444,32 @@ func TestSmokeRegisterStartupOnFirstRun(t *testing.T) {
 // TestSmokeTrayLeftClickOpensSettings clicks the tray icon with the left
 // button, the way the shell reports it, and expects the settings window.
 // A second click (as in a double-click) must leave it open.
+// TestSmokeRegisterStartupOnFirstRunUnreadableKey checks that a settings
+// key whose state can't be read counts as unknown, not as missing:
+// registering then could undo a user's choice to turn startup off. A key
+// name longer than the registry allows stands in for one that can't be
+// opened, e.g. for lack of access.
+func TestSmokeRegisterStartupOnFirstRunUnreadableKey(t *testing.T) {
+	key := `Software\` + strings.Repeat("x", 300)
+	installed := filepath.Join(os.Getenv("LOCALAPPDATA"), "sayuw-ime", "sayuw-ime.exe")
+
+	registered := false
+
+	err := registerStartupOnFirstRun(key, installed, func() error {
+		registered = true
+
+		return nil
+	})
+
+	if registered {
+		t.Error("registered login startup although the settings key couldn't be read")
+	}
+
+	if err == nil {
+		t.Error("registerStartupOnFirstRun returned no error for an unreadable key")
+	}
+}
+
 func TestSmokeTrayLeftClickOpensSettings(t *testing.T) {
 	smokeSetup(t)
 
