@@ -21,13 +21,11 @@ const (
 	mbIconWarning  = 0x00000030
 	mbDefButton2   = 0x00000100
 	idYes          = 6
-	regRead        = 0x00020019 // KEY_READ
 	createNoWindow = 0x08000000
 )
 
 var (
 	procRegDeleteTreeW = advapi32.NewProc("RegDeleteTreeW")
-	procRegOpenKeyExW  = advapi32.NewProc("RegOpenKeyExW")
 )
 
 // uninstall asks the user to confirm, then unregisters login startup,
@@ -36,15 +34,11 @@ var (
 // unregistering or deleting fails, it shows why and keeps running, so the
 // user can retry.
 func uninstall(owner uintptr) {
-	exePath, err := os.Executable()
+	exePath, err := executablePath()
 	if err != nil {
 		showError(owner, fmt.Sprintf(ui.UninstallFailed, err))
 
 		return
-	}
-
-	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-		exePath = resolved
 	}
 
 	dir, installed := installedExeDir(exePath, os.Getenv("LOCALAPPDATA"))
@@ -102,20 +96,6 @@ func deleteRegistryTree(subKey string) error {
 	}
 
 	return nil
-}
-
-func registryKeyExists(subKey string) bool {
-	var hKey uintptr
-
-	ret, _, _ := procRegOpenKeyExW.Call(uintptr(hkeyCurrentUser), uintptr(unsafe.Pointer(utf16Ptr(subKey))),
-		0, regRead, uintptr(unsafe.Pointer(&hKey)))
-	if ret != 0 {
-		return false
-	}
-
-	procRegCloseKey.Call(hKey)
-
-	return true
 }
 
 // startUninstallCleanup starts a hidden PowerShell that deletes dir once

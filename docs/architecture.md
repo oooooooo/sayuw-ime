@@ -86,6 +86,11 @@ IME への要求(他のアプリへの `SendMessageTimeout`)と MSAA の問い�
   引数を付けると、ログインのたびに、設定画面で保存した内容を上書きしてしまうためです。
   `runCommand` は、ドキュメントに書かれた上限の 260 文字を超えるコマンドラインを拒否します。
   上限を超えると、Windows はログイン時に黙って起動しないためです。
+- **`registerStartupOnFirstRun`:** 自動起動は既定でオンです。ただし、`Run` の値は設定とは別の場所なので、既定値を変えるだけでは登録されません。
+  そこで、`%LOCALAPPDATA%\sayuw-ime` の exe が起動したときに、`HKCU\Software\sayuw-ime` のキーがまだなければ、初めての起動とみなして登録し、`FirstRunVersion` の値を書きます。
+  一度でも使った利用者にはこのキーがあるので、自動起動をオフにした利用者の選択は変わりません。
+  アンインストールでキーを消したあとに入れ直すと、もう一度登録します。
+  `FirstRunVersion` だけがあるキーでは、`loadSettings` は既定の設定を返します(`Settings` の値がないため)。
 
 ### `hook.go`(`//go:build windows`)
 
