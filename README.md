@@ -40,8 +40,7 @@ task deploy    # ビルドして %LOCALAPPDATA%\sayuw-ime にコピーし、起�
 ```
 
 `task deploy` は、動いている sayuw-ime を先に止めます。
-コードを更新したときも、`task deploy` を実行してください。
-コピーだけ(`task install`)、起動だけ(`task start`)を個別に実行することもできます。
+新しい版に更新するときは、`git pull` のあとに `task deploy` を実行してください。
 sayuw-ime が動いているときにもう一度起動すると、2 つ目は起動せず、動いている sayuw-ime の設定画面が開きます。
 
 Windows へのログイン時に自動で起動させるには、トレイアイコンの右クリックメニューの `設定...` で
@@ -120,9 +119,8 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
 
 ## コマンドライン引数
 
-`task start -- -prefix shift` のように、`--` の後に付けて指定します。
-`task deploy -- -prefix shift` のように、`task deploy` にも付けられます。
-`task start` と `task deploy` は、動いている sayuw-ime をいったん止めてから起動します。
+`task deploy -- -prefix shift` のように、`--` の後に付けて指定します。
+`task deploy` は、動いている sayuw-ime をいったん止めてから起動します。
 sayuw-ime が動いているときに exe を直接起動しても、引数は効きません(動いている sayuw-ime の設定画面が開くだけです)。
 例外は `-startup` と `-uninstall` の登録処理で、これらは動いている sayuw-ime を止めずに、PowerShell で直接実行できます。
 
@@ -159,8 +157,6 @@ sayuw-ime.exe はウィンドウを持つアプリとしてビルドしている
   `%LOCALAPPDATA%` に置いたまま管理者権限で動かすと、同じユーザーで動くほかのプログラムが exe を差し替えて、管理者権限を奪えてしまいます。
 - 日本語以外の入力方式(英語配列など)を選んでいるときは、IME ON にしても日本語入力にはなりません。
   sayuw-ime は IME の ON / OFF だけを切り替えます。
-- `task deploy` / `task install` / `task start` は WSL から Windows を操作する前提です。
-  WSL のない Windows では使えません。
 - 設定と自動起動の登録は、現在のユーザーのレジストリ(`HKCU\Software\sayuw-ime` と `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)に保存します。
   消し方は「アンインストール」を参照してください。
 
@@ -188,14 +184,4 @@ sayuw-ime が動いていなければ、1 行目のエラーは無視してか�
 
 ## 開発
 
-```sh
-task          # fmt -> vet -> lint -> test -> build
-task test     # OS に依存しないロジックのテスト(Linux でも実行できる)
-task lint     # golangci-lint(すべての linter を有効にした設定。.golangci.yml)
-task smoke    # Windows 上でのテスト(WSL から実行。画面の外でウィンドウを開き、画像を smoke-out/ に保存)
-task build    # sayuw-ime.exe を生成する
-task clean    # 生成物を削除する
-```
-
-開発の規約は [AGENTS.md](AGENTS.md)、
-設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。
+開発の手順は [docs/development.md](docs/development.md) を参照してください。
