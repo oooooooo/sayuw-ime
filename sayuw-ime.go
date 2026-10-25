@@ -740,3 +740,41 @@ func runCommand(exePath string) (string, error) {
 
 	return cmd, nil
 }
+
+// installDirName is the folder under %LOCALAPPDATA% that task install
+// copies the exe to.
+const installDirName = "sayuw-ime"
+
+// installedExeDir returns exePath's folder when it is the installed copy's
+// folder, %LOCALAPPDATA%\sayuw-ime, the only folder uninstalling deletes:
+// a build run from anywhere else, such as the WSL checkout, sits among
+// files sayuw-ime didn't put there. Paths are Windows paths, compared the
+// way Windows does (case-insensitively), whatever OS the tests run on.
+func installedExeDir(exePath, localAppData string) (string, bool) {
+	local := strings.TrimRight(localAppData, `\`)
+	if local == "" {
+		return "", false
+	}
+
+	i := strings.LastIndexByte(exePath, '\\')
+	if i < 0 {
+		return "", false
+	}
+
+	dir := exePath[:i]
+	if !strings.EqualFold(dir, local+`\`+installDirName) {
+		return "", false
+	}
+
+	return dir, true
+}
+
+// uninstallCleanupScript is the PowerShell script that deletes the
+// installed folder once the process pid, which is still running from it,
+// has exited: Windows doesn't let a running exe delete itself.
+func uninstallCleanupScript(pid int, dir string) string {
+	quoted := "'" + strings.ReplaceAll(dir, "'", "''") + "'"
+
+	return fmt.Sprintf("Wait-Process -Id %d -Timeout 60 -ErrorAction SilentlyContinue; "+
+		"Remove-Item -LiteralPath %s -Recurse -Force", pid, quoted)
+}

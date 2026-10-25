@@ -13,9 +13,11 @@
 package main
 
 import (
+	"context"
 	"image"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -86,7 +88,7 @@ func TestSmokeSettingsWindow(t *testing.T) {
 
 		ids := []int{
 			idPrefixCtrl, idPrefixNone, idOffKey, idOnKey, idAutoOff,
-			idTerminals, idShowKeys, idAddressBars, idStartup, idOK, idCancel,
+			idTerminals, idShowKeys, idAddressBars, idStartup, idOK, idCancel, idUninstall,
 		}
 		for _, id := range ids {
 			if dlgItem(settingsWindow, id) == 0 {
@@ -326,6 +328,71 @@ func TestSmokeSettingsShowKeys(t *testing.T) {
 	if got := windowText(logEdit); !strings.Contains(got, "logging pressed keys") {
 		t.Errorf("log window text = %q, want the opening line", got)
 	}
+}
+
+// TestSmokeDeleteRegistryTree deletes a throwaway key with a value and a
+// subkey the way uninstalling deletes HKCU\Software\sayuw-ime, and checks
+// that the key itself is gone, not just its contents.
+func TestSmokeDeleteRegistryTree(t *testing.T) {
+	const key = `Software\sayuw-ime-smoke-test`
+
+	if err := regSetString(key+`\sub`, "v", "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := regSetString(key, "v", "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := deleteRegistryTree(key); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := regGetString(key, "v"); ok {
+		t.Errorf("%s still has its value", key)
+	}
+
+	if registryKeyExists(key) {
+		t.Errorf("%s still exists", key)
+	}
+
+	if err := deleteRegistryTree(key); err != nil {
+		t.Errorf("deleting the missing key again: %v", err)
+	}
+}
+
+// TestSmokeUninstallCleanup runs the cleanup uninstalling starts, on a
+// throwaway folder and a process that has already exited, and waits for
+// the folder to go.
+func TestSmokeUninstallCleanup(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sayuw-ime 'x'")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "sub", "f.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	exited := exec.CommandContext(context.Background(), "cmd.exe", "/c", "exit")
+	if err := exited.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := startUninstallCleanup(exited.Process.Pid, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return
+		}
+
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	t.Errorf("%s still exists 30s after the cleanup started", dir)
 }
 
 func TestSmokeHooksInstall(t *testing.T) {

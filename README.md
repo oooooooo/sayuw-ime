@@ -162,8 +162,17 @@ sayuw-ime.exe はウィンドウを持つアプリとしてビルドしている
 
 ## アンインストール
 
-`-uninstall` は自動起動の登録を消すだけで、動いている sayuw-ime、exe、設定は残ります。
-すべて消すには、PowerShell で次を実行します。
+`設定...` の `アンインストール...` を押し、確認のダイアログで `はい` を選びます。
+sayuw-ime は、Windows へのログイン時の起動の登録と、設定(`HKCU\Software\sayuw-ime`)を削除して終了し、
+そのあと `%LOCALAPPDATA%\sayuw-ime` のフォルダーを削除します。
+
+`%LOCALAPPDATA%\sayuw-ime` 以外の場所の exe で動かしているときは、exe は削除しません。手で削除してください。
+WSL に取得したリポジトリも残るので、要らなければ削除してください。
+
+### PowerShell でアンインストールする
+
+sayuw-ime を起動できないときは、PowerShell で次を実行します。
+`-uninstall` だけでは自動起動の登録しか消えず、exe と設定は残ります。
 
 ```powershell
 taskkill /F /IM sayuw-ime.exe
@@ -176,11 +185,6 @@ Remove-Item -Recurse "HKCU:\Software\sayuw-ime" -ErrorAction SilentlyContinue
 3 行目は、exe の終了を待ってから次に進むために `Start-Process -Wait` を使っています。
 `&` で実行すると待たないので、4 行目で exe を削除できないことがあります。
 sayuw-ime が動いていなければ、1 行目のエラーは無視してかまいません。
-
-1〜3 行目は画面の操作でも代えられます。
-先に `設定...` で `Windows へのログイン時に起動する` をオフにして `OK` を押し、
-そのあとトレイアイコンの `終了` を選んでから、4・5 行目を実行してください。
-先に `終了` を選ぶと、設定画面を開けなくなります。
 
 ## 開発
 

@@ -55,6 +55,7 @@ const (
 	idAddressBars = 112
 	idStartup     = 113
 	idShowKeys    = 114
+	idUninstall   = 115
 
 	colorBtnFace = 15
 	logPixelsY   = 90
@@ -274,7 +275,15 @@ func addSettingsControls(hwnd uintptr) {
 
 	addControl(hwnd, "BUTTON", ui.OK, child|wsTabStop|wsGroup|bsDefPush, 256, 370, 80, 28, idOK)
 	addControl(hwnd, "BUTTON", ui.Cancel, child|wsTabStop|bsPush, 348, 370, 80, 28, idCancel)
+	// Bottom left, away from OK, and it asks before doing anything.
+	addControl(hwnd, "BUTTON", ui.Uninstall, child|wsTabStop|wsGroup|bsPush, 16, 370, 128, 28, idUninstall)
 
+	fillSettingsControls(hwnd)
+}
+
+// fillSettingsControls puts the running settings into the controls
+// addSettingsControls created.
+func fillSettingsControls(hwnd uintptr) {
 	s := currentSettings()
 	for _, r := range prefixRadios {
 		setChecked(hwnd, r.id, r.prefix == s.Bindings.Prefix)
@@ -385,6 +394,8 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 			procDestroyWindow.Call(hwnd)
 		case idShowKeys:
 			showLogWindow()
+		case idUninstall:
+			uninstall(hwnd)
 		}
 
 		return 0
