@@ -441,6 +441,30 @@ func TestSmokeRegisterStartupOnFirstRun(t *testing.T) {
 	}
 }
 
+// TestSmokeTrayLeftClickOpensSettings clicks the tray icon with the left
+// button, the way the shell reports it, and expects the settings window.
+// A second click (as in a double-click) must leave it open.
+func TestSmokeTrayLeftClickOpensSettings(t *testing.T) {
+	smokeSetup(t)
+
+	defer func() {
+		if settingsWindow != 0 {
+			procDestroyWindow.Call(settingsWindow)
+		}
+
+		pumpPending()
+	}()
+
+	for i := range 2 {
+		trayWndProc(0, wmTrayCallback, 0, wmLButtonUp)
+		pumpPending()
+
+		if settingsWindow == 0 {
+			t.Fatalf("click %d: the settings window isn't open", i+1)
+		}
+	}
+}
+
 func TestSmokeHooksInstall(t *testing.T) {
 	smokeSetup(t)
 
