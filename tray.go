@@ -1,10 +1,11 @@
 //go:build windows
 
-// Notification-area (system tray) icon and its right-click menu. A
-// background sayuw-ime has no window and no console, so the tray icon is
-// the only way to see that it's running, change its settings, turn key
-// logging on, or quit it without Task Manager. Its hidden window also
-// receives the hook thread's wake-ups (wmHookEvent).
+// Notification-area (system tray) icon, which opens the settings window on
+// a left click and its menu on a right click. A background sayuw-ime has
+// no window and no console, so the tray icon is the only way to see that
+// it's running, change its settings, turn key logging on, or quit it
+// without Task Manager. Its hidden window also receives the hook thread's
+// wake-ups (wmHookEvent).
 
 package main
 
@@ -294,9 +295,14 @@ func removeTrayIcon() {
 func trayWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) uintptr {
 	switch {
 	case message == wmTrayCallback:
-		// The mouse event is in lParam's low word, not wParam.
+		// The mouse event is in lParam's low word, not wParam. A left click
+		// opens the settings, the usual thing to want from the icon; a
+		// double-click is two left clicks, the second of which brings the
+		// already open window to the front.
 		switch uint32(lParam) & 0xFFFF {
-		case wmRButtonUp, wmLButtonUp, wmContextMenu:
+		case wmLButtonUp:
+			openSettingsWindow()
+		case wmRButtonUp, wmContextMenu:
 			showTrayMenu(hwnd)
 		}
 
