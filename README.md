@@ -49,21 +49,6 @@ Windows へのログイン時に自動で起動させるには、トレイアイ
 > 自動起動の登録は、`%LOCALAPPDATA%\sayuw-ime` にコピーした exe(`task deploy` で起動したもの)で行ってください。
 > WSL 側のパスの exe で登録すると、Windows の「スタートアップ アプリ」一覧にアイコンとアプリ名が表示されません。
 
-### win-win-ime からの移行
-
-旧名 win-win-ime で使っていた場合は、インストールの前に PowerShell で旧版を止め、自動起動の登録と設定を消してください。
-
-```powershell
-taskkill /F /IM win-win-ime.exe
-& "$env:LOCALAPPDATA\win-win-ime\win-win-ime.exe" -uninstall
-Remove-Item -Recurse "$env:LOCALAPPDATA\win-win-ime"
-Remove-Item -Recurse "HKCU:\Software\win-win-ime" -ErrorAction SilentlyContinue
-```
-
-旧版が動いていなければ、1 行目は「プロセスが見つかりません」というエラーになりますが、無視してかまいません。
-旧版の exe を別の場所に置いていた場合は、2 行目をその exe のパスに変えてください。
-設定は引き継がれないので、新しい版の `設定...` で設定し直してください。
-
 ## 使い方
 
 | 操作 | 動作 |
