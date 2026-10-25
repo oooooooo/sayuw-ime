@@ -10,6 +10,10 @@ import (
 	"unicode/utf16"
 )
 
+// version is sayuw-ime's version. winres/winres.json carries it too, for
+// the exe's version resource; TestVersionMatchesWinres keeps them equal.
+const version = "0.9.0"
+
 const (
 	vkControl  = 0x11
 	vkShift    = 0x10

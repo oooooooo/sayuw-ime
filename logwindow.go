@@ -95,7 +95,7 @@ func toggleLogWindow() {
 		return
 	}
 
-	logLine("sayuw-ime: logging pressed keys. " + formatTrayTooltip(*activeBindings.Load(), uiTextEN))
+	logLine("sayuw-ime " + version + ": logging pressed keys. " + formatTrayTooltip(*activeBindings.Load(), uiTextEN))
 }
 
 func openLogWindow() error {

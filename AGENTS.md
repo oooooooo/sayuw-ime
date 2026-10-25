@@ -66,6 +66,7 @@ task start     # コピーした exe を(起動し直して)起動。引数は -
   - 両方の `uiText`
   - README の設定の表
   - `smoke_windows_test.go` のコントロールの ID の一覧と、往復テストの例
+- **バージョンは 2 か所に書く。** `sayuw-ime.go` の `version` 定数と、`winres/winres.json`(exe のバージョン情報)。上げるときは両方を変える(`TestVersionMatchesWinres` が一致を確かめる)。
 - 純粋なロジック(解析、判定、整形)は、`task test` が Linux でもテストできるように、`sayuw-ime.go` に置く。
 
 ## ファイル

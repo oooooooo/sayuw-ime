@@ -141,25 +141,15 @@ func main() {
 	langID, _, _ := procGetUserDefaultUILanguage.Call()
 	ui = uiTextFor(uint16(langID))
 
-	flag.BoolVar(&debug, "debug", false,
-		"print pressed keys, IME requests and focus changes to this terminal (default: silent)")
+	flags := defineFlags()
 
-	startup := flag.Bool("startup", false,
-		"register sayuw-ime to run automatically at Windows login, then start it")
-	uninstall := flag.Bool("uninstall", false,
-		"remove sayuw-ime from Windows login startup and exit, without starting it")
-	// -prefix / -off-key / -on-key / -auto-off only override the saved
-	// settings for this run (see settings.applyFlag); their variables are
-	// unused.
-	flag.String("prefix", "ctrl",
-		"modifier held while tapping the IME OFF/ON key: ctrl, shift, alt, or none")
-	flag.String("off-key", "lwin", "key that turns the IME off: lwin, rwin, lalt, ralt, or rctrl")
-	flag.String("on-key", "rwin", "key that turns the IME on: lwin, rwin, lalt, ralt, or rctrl")
-	flag.Bool("auto-off", true,
-		"turn the IME off when focus enters a terminal or a browser's address bar")
-	flag.BoolVar(&foreground, "foreground", false,
-		"keep running attached to this terminal instead of in the background (implied by -debug)")
 	flag.Parse()
+
+	if *flags.version {
+		fmt.Println("sayuw-ime " + version)
+
+		return
+	}
 
 	var passed []flagValue
 
@@ -176,7 +166,7 @@ func main() {
 	applySettings(s)
 	syncLogKeys()
 
-	if *uninstall {
+	if *flags.uninstall {
 		if err := unregisterStartup(); err != nil {
 			fatalf("failed to remove the startup entry: %v", err)
 		}
@@ -186,7 +176,7 @@ func main() {
 		return
 	}
 
-	if *startup {
+	if *flags.startup {
 		if err := registerStartup(); err != nil {
 			fatalf("failed to register the startup entry: %v", err)
 		}
@@ -214,6 +204,38 @@ func main() {
 	}
 
 	run()
+}
+
+// cliFlags are the command-line flags main acts on directly; -debug and
+// -foreground set package variables instead, and the settings flags are
+// read through flag.Visit.
+type cliFlags struct {
+	startup, uninstall, version *bool
+}
+
+func defineFlags() cliFlags {
+	flag.BoolVar(&debug, "debug", false,
+		"print pressed keys, IME requests and focus changes to this terminal (default: silent)")
+	flag.BoolVar(&foreground, "foreground", false,
+		"keep running attached to this terminal instead of in the background (implied by -debug)")
+
+	// -prefix / -off-key / -on-key / -auto-off only override the saved
+	// settings for this run (see settings.applyFlag); their variables are
+	// unused.
+	flag.String("prefix", "ctrl",
+		"modifier held while tapping the IME OFF/ON key: ctrl, shift, alt, or none")
+	flag.String("off-key", "lwin", "key that turns the IME off: lwin, rwin, lalt, ralt, or rctrl")
+	flag.String("on-key", "rwin", "key that turns the IME on: lwin, rwin, lalt, ralt, or rctrl")
+	flag.Bool("auto-off", true,
+		"turn the IME off when focus enters a terminal or a browser's address bar")
+
+	return cliFlags{
+		startup: flag.Bool("startup", false,
+			"register sayuw-ime to run automatically at Windows login, then start it"),
+		uninstall: flag.Bool("uninstall", false,
+			"remove sayuw-ime from Windows login startup and exit, without starting it"),
+		version: flag.Bool("version", false, "print the version and exit"),
+	}
 }
 
 // run is the resident part: it holds the single-instance mutex, sets
@@ -249,7 +271,7 @@ func run() {
 	setStartupEvent("ready")
 
 	if debug {
-		fmt.Println("sayuw-ime: running. Press Ctrl+C in this window to stop.")
+		fmt.Println("sayuw-ime " + version + ": running. Press Ctrl+C in this window to stop.")
 		fmt.Println(formatTrayTooltip(*activeBindings.Load(), uiTextEN))
 	}
 

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -710,5 +713,48 @@ func TestRuleCopiedFromLogWithEscapes(t *testing.T) {
 	// A name with quotes inside but not around it is taken as typed.
 	if bars, _ := parseAddressBars(`browser.exe: ` + name); bars[0].Name != name {
 		t.Errorf("unquoted name %q came back as %q", name, bars[0].Name)
+	}
+}
+
+// TestVersionMatchesWinres keeps the two places the version is written in
+// step: the version constant (-version, logs) and the version resource
+// Windows shows in the exe's properties and Task Manager.
+func TestVersionMatchesWinres(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("winres", "winres.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:tagliatelle // the key names are go-winres's file format
+	var res struct {
+		RTVersion map[string]map[string]struct {
+			Fixed struct {
+				FileVersion    string `json:"file_version"`
+				ProductVersion string `json:"product_version"`
+			} `json:"fixed"`
+			Info map[string]map[string]string `json:"info"`
+		} `json:"RT_VERSION"`
+	}
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatal(err)
+	}
+
+	v := res.RTVersion["#1"]["0000"]
+	for name, got := range map[string]string{
+		"fixed.file_version":    v.Fixed.FileVersion,
+		"fixed.product_version": v.Fixed.ProductVersion,
+	} {
+		if got != version+".0" {
+			t.Errorf("winres.json %s = %q, want %q", name, got, version+".0")
+		}
+	}
+
+	for name, got := range map[string]string{
+		"FileVersion":    v.Info["0409"]["FileVersion"],
+		"ProductVersion": v.Info["0409"]["ProductVersion"],
+	} {
+		if got != version {
+			t.Errorf("winres.json info %s = %q, want %q", name, got, version)
+		}
 	}
 }
