@@ -561,13 +561,18 @@ const firstRunValueName = "FirstRunVersion"
 // registerStartupOnFirstRun registers login startup, which is on by
 // default, the first time the installed copy runs: when keyPath (the
 // settings key) doesn't exist yet. Anyone who has used sayuw-ime before
-// has that key, so a user who turned startup off keeps it off; after
+// has that key, so a user who turned startup off keeps it off; a key that
+// can't be read may well exist, so it doesn't count as missing. After
 // Uninstall deletes the key, installing again counts as a first run.
 // Copies run from elsewhere are skipped, as only the installed copy may
 // register (see installedExeDir).
 func registerStartupOnFirstRun(keyPath, exePath string, register func() error) error {
-	if _, ok := installedExeDir(exePath, os.Getenv("LOCALAPPDATA")); !ok || registryKeyExists(keyPath) {
+	if _, ok := installedExeDir(exePath, os.Getenv("LOCALAPPDATA")); !ok {
 		return nil
+	}
+
+	if missing, err := registryKeyMissing(keyPath); err != nil || !missing {
+		return err
 	}
 
 	if err := register(); err != nil {
