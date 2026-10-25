@@ -86,7 +86,7 @@ func TestSmokeSettingsWindow(t *testing.T) {
 
 		ids := []int{
 			idPrefixCtrl, idPrefixNone, idOffKey, idOnKey, idAutoOff,
-			idTerminals, idAddressBars, idStartup, idOK, idCancel,
+			idTerminals, idShowKeys, idAddressBars, idStartup, idOK, idCancel,
 		}
 		for _, id := range ids {
 			if dlgItem(settingsWindow, id) == 0 {
@@ -283,6 +283,49 @@ func TestSmokeLogWindow(t *testing.T) {
 	}
 
 	saveScreenshot(t, logWindow, "log.png")
+}
+
+// TestSmokeSettingsShowKeys clicks the settings window's "Show pressed
+// keys..." button twice: the first click opens the log window, and the
+// second leaves it open instead of toggling it closed like the tray menu.
+func TestSmokeSettingsShowKeys(t *testing.T) {
+	smokeSetup(t)
+
+	ui = uiTextJA
+
+	if err := createSettingsWindow(); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		procDestroyWindow.Call(settingsWindow)
+
+		if logWindow != 0 {
+			procDestroyWindow.Call(logWindow)
+		}
+
+		pumpPending()
+	}()
+
+	pumpPending()
+
+	button := dlgItem(settingsWindow, idShowKeys)
+	if button == 0 {
+		t.Fatal("the show keys button is missing")
+	}
+
+	for i := range 2 {
+		procSendMessageW.Call(settingsWindow, wmCommand, idShowKeys, button)
+		pumpPending()
+
+		if logWindow == 0 || !logging() {
+			t.Fatalf("click %d: log window open %v, logging %v; want both", i+1, logWindow != 0, logging())
+		}
+	}
+
+	if got := windowText(logEdit); !strings.Contains(got, "logging pressed keys") {
+		t.Errorf("log window text = %q, want the opening line", got)
+	}
 }
 
 func TestSmokeHooksInstall(t *testing.T) {
