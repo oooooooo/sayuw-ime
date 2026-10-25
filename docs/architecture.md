@@ -1,253 +1,245 @@
-# Architecture
+# 設計
 
-Design notes and the reasons behind them, per file. [AGENTS.md](../AGENTS.md)
-has the rules; read the section for a file here before changing it.
+ファイルごとの設計と、そう設計した理由をまとめた文書です。
+作業の規約は [AGENTS.md](../AGENTS.md) にあります。
+ファイルを変更する前に、ここでそのファイルの節を読んでください。
 
-## Build and tooling
+## ビルドとツール
 
-`task build` links with `-H=windowsgui`: a console-subsystem exe launched
-at login flashes a console window. The exe attaches to the launching
-terminal's console itself when it has something to print
-(`attachParentConsole`), or uses std handles a launcher passed (WSL
-interop's pipes).
+`task build` は `-H=windowsgui` を付けてリンクします。
+コンソールアプリとしてビルドすると、ログイン時に起動したときにコンソール窓が一瞬開くためです。
+出力が必要なとき、exe は起動元のターミナルのコンソールに自分で接続します(`attachParentConsole`)。
+起動元が標準入出力のハンドルを渡している場合(WSL インタロップのパイプなど)は、そのハンドルを使います。
 
-`task install`'s `INSTALL_DIR` asks PowerShell (via WSL interop) for
-`$env:LOCALAPPDATA` with UTF-8 output, then converts it with `wslpath -u` —
-`$USER`/`$HOME` are the WSL-side identity, not the Windows one, and
-`cmd.exe /c echo` answers in the console code page (CP932), which garbles a
-non-ASCII user name. Both `task install` and `task start` first run
-`taskkill.exe /F` on any running copy: Windows won't let `cp` overwrite a
-running exe, and a restart must not leave two instances.
+`task install` の `INSTALL_DIR` は、WSL インタロップ経由で PowerShell に `$env:LOCALAPPDATA` を UTF-8 で出力させ、それを `wslpath -u` で変換して求めます。
+`$USER` と `$HOME` は WSL 側のユーザーを指していて、Windows 側のユーザーとは限りません。
+また、`cmd.exe /c echo` はコンソールのコードページ(CP932)で出力するので、ユーザー名に日本語が含まれると文字化けします。
+`task install` と `task start` は、どちらも最初に `taskkill.exe /F` で動いている sayuw-ime を止めます。
+Windows は実行中の exe を `cp` で上書きさせず、また、起動し直したときに 2 つのインスタンスが残ってはいけないためです。
 
-The embedded icon and version info (`winres/`) make Windows' startup lists
-show "Sayuw IME" with its icon — but only if the registered exe lives on a
-native Windows path. Startup registration writes whatever
-`os.Executable()` returns; a WSL-filesystem path counts as a network
-location, and Settings then shows "レジストリの場所: ..." instead. Hence
-registering only from the copy `task install` puts under
-`%LOCALAPPDATA%\sayuw-ime`.
+exe に埋め込んだアイコンとバージョン情報(`winres/`)によって、Windows のスタートアップの一覧に「Sayuw IME」とアイコンが表示されます。
+ただし、表示されるのは、登録した exe が Windows 側のパスにある場合だけです。
+自動起動の登録は、`os.Executable()` が返すパスをそのまま書き込みます。
+WSL のファイルシステム上のパスはネットワーク上の場所として扱われ、設定アプリには「レジストリの場所: ...」と表示されます。
+そのため、自動起動は、`task install` が `%LOCALAPPDATA%\sayuw-ime` に置いたコピーからだけ登録します。
 
-`task build`/`task winres` require the [go-winres](https://github.com/tc-hib/go-winres)
-CLI (`go install github.com/tc-hib/go-winres@latest`) on PATH; it's a
-build-time-only tool, not a module dependency.
+`task build` と `task winres` には、PATH の通った [go-winres](https://github.com/tc-hib/go-winres) が必要です(`go install github.com/tc-hib/go-winres@latest`)。
+ビルドのときだけ使うツールなので、モジュールの依存には含めていません。
 
-Run a single test: `go test ./... -run TestHotkeyMachine -v`
+テストを 1 つだけ実行するには、`go test ./... -run TestHotkeyMachine -v` のようにします。
 
-There is no `go run` target — the build-tagged files are Windows-only and
-won't build or vet on a non-Windows GOOS. Only windows/amd64 is supported:
-`unsupported_arch.go` deliberately fails the build elsewhere, because the
-raw COM calls and struct layouts follow the x64 ABI.
+`go run` で実行するタスクはありません。
+ビルドタグ付きのファイルは Windows 専用なので、Windows 以外の GOOS ではビルドも vet もできません。
+対応するのは windows/amd64 だけです。
+COM の呼び出しや構造体の配置が x64 の ABI を前提にしているので、`unsupported_arch.go` がそれ以外のビルドをわざと失敗させます。
 
-`go vet` reports `possible misuse of unsafe.Pointer` wherever OS-owned,
-non-GC memory is read (the hook's `KBDLLHOOKSTRUCT`, COM vtables, BSTRs);
-it's a false positive there, and `task vet` passes `-unsafeptr=false`.
-golangci-lint's errcheck likewise flags every unchecked `proc.Call`; the
-code checks return values only where a failure changes what it does.
+`go vet` は、OS が管理する(GC の対象外の)メモリを読む箇所(フックの `KBDLLHOOKSTRUCT`、COM の vtable、BSTR)で、`possible misuse of unsafe.Pointer` を報告します。
+これらは誤検知なので、`task vet` は `-unsafeptr=false` を付けています。
+golangci-lint の errcheck も、戻り値を確認していない `proc.Call` をすべて報告します。
+このコードは、失敗によって動作が変わる箇所でだけ、戻り値を確認しています。
 
-## Threads
+## スレッド
 
-The module is deliberately split across a build-tag boundary so most of the
-logic can be tested without a Windows host. All Win32 access is through
-`syscall.NewLazyDLL` (no cgo, no external deps).
+ロジックの大半を Windows なしでテストできるように、モジュールをビルドタグで分けています。
+Win32 へのアクセスは、すべて `syscall.NewLazyDLL` 経由です(cgo も外部の依存もありません)。
 
-Threads: the **hook thread** (`hook.go`) runs only the low-level keyboard
-and mouse hooks; everything else — windows, the focus WinEvent hook, COM,
-IME requests to other apps — runs on the **main thread** (locked with
-`runtime.LockOSThread` at the top of `main`, since windows and
-out-of-context WinEvent hooks are dispatched only on their creating
-thread). The split exists because Windows makes every keystroke in the
-session wait for a low-level hook, and silently removes one that exceeds
-`LowLevelHooksTimeout` (at most 1s); the IME request (`SendMessageTimeout`
-to another app) and MSAA queries can block on a slow app, so they must not
-run on the hook's thread. The hook thread hands the newest IME request to
-the main thread through `latestRequest` (an atomic pointer, so a newer tap
-replaces an unhandled older one rather than queueing or being dropped)
-and key logs through the lossy `hookLogs` channel, and wakes the main
-thread with `wmHookEvent` to the tray window. Other shared state:
-`activeBindings` (`atomic.Pointer[bindings]`, written by
-`applySettings`), `logKeys` (`atomic.Bool`, kept in sync with
-`logging()` by `syncLogKeys`) and `resetHook` (set on a desktop switch).
+**フックのスレッド**(`hook.go`)では、低レベルのキーボードフックとマウスフックだけを動かします。
+それ以外(ウィンドウ、フォーカスの WinEvent フック、COM、他のアプリへの IME の要求)は、すべて**メインスレッド**で動かします。
+メインスレッドは、`main` の先頭で `runtime.LockOSThread` によって OS スレッドに固定しています。
+ウィンドウと、プロセス外の WinEvent フックのメッセージは、作ったスレッドでしか処理されないためです。
 
-## Files
+スレッドを分けた理由は、Windows がセッション内のすべてのキー入力を、低レベルフックの処理が終わるまで待たせるためです。
+さらに Windows は、`LowLevelHooksTimeout`(最大 1 秒)を超えたフックを黙って外します。
+IME への要求(他のアプリへの `SendMessageTimeout`)と MSAA の問い合わせは、相手のアプリが遅いと待たされるので、フックのスレッドで動かしてはいけません。
 
-- **`main.go`** (`//go:build windows`) — flags and process lifecycle.
-  - Default launch (`startInBackground`): relaunches `os.Executable()`
-    with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` (a process sharing
-    the launching terminal's console dies with it), marked by the
-    `SAYUW_IME_DETACHED` env var so it doesn't relaunch forever, and waits
-    up to 10s for the child to set one of two named events
-    (`SAYUW_IME_EVENTS` + `-ready` / `-failed`) or to exit with
-    `exitHandedOff` — so a child that fails during startup is reported
-    rather than vanishing. Without a usable stdout (`haveOutput`: the
-    detached child, or an Explorer/login launch) `fatalf` shows a message
-    box instead, setting `-failed` first since the box blocks.
-    `visitedFlagArgs` carries the one-run overrides to the child.
-  - Single instance: `run` holds the `Local\sayuw-ime` mutex. A second
-    launch (`handOff`) finds the first one's tray window by class —
-    retrying for up to 3s, since the first takes the mutex before it
-    creates that window — and posts `wmOpenSettings` after
-    `AllowSetForegroundWindow(its pid)`, so the window can come to the
-    front. The tray window lets that message through UIPI
-    (`ChangeWindowMessageFilterEx`), so this also works when the resident
-    instance runs elevated.
-  - `registerStartup` / `unregisterStartup` / `isStartupRegistered`: the
-    per-user `HKCU\...\CurrentVersion\Run` value (no admin rights needed).
-    It registers the bare exe path, no flags: flags there would override
-    what the settings window saves at every login. `runCommand` rejects a
-    command line over the documented 260-character limit, which Windows
-    would silently skip at login.
-- **`hook.go`** (`//go:build windows`) — the hook thread. The keyboard
-  hook feeds `hotkeyMachine` (see below) and never swallows a keydown;
-  when the machine recognizes a tap of a key whose lone tap has an effect
-  (`needsMask`: Win opens the Start menu, Alt the menu bar), the hook
-  swallows that key-up and injects `vkMask` down/up plus the same key-up
-  via `SendInput` (`injectMaskedRelease`), so Windows sees a combination.
-  If `SendInput` doesn't insert the whole batch, the physical key-up is
-  passed through instead — swallowing it without a replacement would leave
-  the key logically down and turn later typing into shortcuts. Other keys'
-  releases are never replaced. Injected events carry `injectedMarker` in
-  `dwExtraInfo` so the hook passes them through. The request records the
-  foreground window at tap time; `handleHookEvents` (the main-thread side)
-  drops it if focus moved on before it got to it. The mouse hook only
-  cancels a pending tap (Alt+click and Win+drag aren't taps). An
-  `EVENT_SYSTEM_DESKTOPSWITCH` WinEvent (main thread) sets `resetHook`,
-  which resets the machine before the hook's next event.
-- **`ime.go`** (`//go:build windows`) — `setIMEOpenStatus`: sends
-  `WM_IME_CONTROL`/`IMC_SETOPENSTATUS` to the default IME window
-  (`ImmGetDefaultIMEWnd`) of the window that has keyboard focus — found
-  with `GetGUIThreadInfo`, since default IME windows are per thread and
-  the focused control can live on another thread than the foreground
-  frame — then reads the state back with `IMC_GETOPENSTATUS` and returns
-  an `imeResult` (access denied, timed out, ignored, ...) for the log.
-  Going through the IME window is the documented cross-process approach;
-  `ImmSetOpenStatus` on another process's HIMC is not reliable.
-  `SendMessageTimeoutW` (`SMTO_ABORTIFHUNG`, 200ms) bounds a hung app.
-- **`focus.go`** (`//go:build windows`) — an out-of-context
-  `SetWinEventHook(EVENT_OBJECT_FOCUS)`. On each focus change it decides
-  auto-off with `autoOffRules.shouldForceIMEOff` (see below), logs the
-  exe / window class / MSAA role and name while `logging()` (that log is
-  how the rules were found, and how users find names for new address-bar
-  rules), and warns once per run via a tray balloon when the foreground
-  app runs elevated (`processElevated`; being denied the token counts as
-  elevated), because Windows doesn't deliver an elevated window's
-  keystrokes to a non-elevated hook, so hotkeys silently do nothing there.
-  That check runs per process switch (`lastFocusPID`, since a normal and
-  an elevated Notepad share an exe name) and once at startup. Details that
-  matter:
-  - MSAA calls pump messages, so a newer focus event can be handled in the
-    middle of an older one; `focusGen` makes the older one drop its stale
-    decision.
-  - Focus events whose root window isn't the foreground window are
-    skipped: an IME's candidate window (e.g. Copilot Keyboard's
-    `APNGWndCls`) lives in the host app's process, reports focus when it
-    opens, and reacting to it turned the IME off mid-composition.
-  - `lastFocusExe` (seeded from the foreground window at startup) lets
-    terminal rules fire only when focus arrives from another exe.
-  - MSAA (`AccessibleObjectFromEvent` + raw `IAccessible` vtable calls via
-    `comCall`, which needs `//go:uintptrescapes` so the pointers it's
-    passed stay valid) makes Chromium build its accessibility tree, so
-    outside of logging it's queried only where `focusNeedsAccessible` says
-    an address-bar rule needs it. The by-value `VARIANT` argument is passed
-    as a pointer to a 16-byte-aligned copy (`alignedVariant`), as the x64
-    ABI requires.
-- **`settings.go`** (`//go:build windows`) — `loadSettings` /
-  `saveSettings`: all settings as one JSON document in the `Settings`
-  registry value (`marshalSettings` / `unmarshalSettings`, which live in
-  `sayuw-ime.go` so they're tested on Linux), so a save is a single atomic write
-  and can't leave new values mixed with old; `loadLegacySettings` reads
-  the earlier one-value-per-setting layout. Plus `applySettings` /
-  `currentSettings`, and the `regGetString` / `regSetString` helpers that
-  startup registration also uses.
-- **`settingswindow.go`** (`//go:build windows`) — the `Settings...`
-  window: plain controls (prefix radios, key combo boxes, auto-off check
-  box, multiline edits for the rule lists, login check box) laid out in
-  96-DPI pixels and scaled by `dpiScale`, centered on the monitor under
-  the cursor. Positions are absolute, so adding a control means moving
-  everything below it and raising `settingsClientH`. The message loop runs
-  `IsDialogMessageW` for it (Tab, Enter/Esc). OK reads the controls with
-  `settingsFromWindow` (from the zero value, so a forgotten control shows
-  up in the smoke round-trip test), validates, saves, then applies (so a
-  failed save leaves nothing half-applied), then (un)registers startup; on
-  any error it shows a message box and stays open.
-- **`tray.go`** (`//go:build windows`) — the notification-area icon
-  (`Shell_NotifyIconW`), its menu, balloons, and the hidden window that
-  receives their messages plus `wmHookEvent` / `wmOpenSettings`.
-  `ensureTrayIcon` retries on a timer when the shell refuses the icon (a
-  login launch can beat Explorer; `TaskbarCreated` after an Explorer
-  restart does the same), since a resident hook without its only UI
-  could only be killed from Task Manager. `showTrayBalloon` always uses
-  the warning icon. The icon is loaded by the resource name `APP`, the
-  group name `winres/winres.json` gives it.
-- **`logwindow.go`** (`//go:build windows`) — the `Show pressed keys`
-  window: one read-only multiline EDIT, capped at `maxLogLines`. All log
-  output goes through `logLine` (stdout under `-debug`, plus the window
-  when open); `logging()` is what callers check before doing work only a
-  log needs. It's a window of its own rather than an `AllocConsole`
-  console because closing a console kills every process attached to it,
-  i.e. the hook; closing this window only turns logging off.
-- **`sayuw-ime.go`** — OS-independent pure logic with no build tag, so it
-  compiles and tests on any platform:
-  - `hotkeyMachine`: recognizes hotkeys as *taps* — the action fires on
-    the key's release if no other key or mouse button was pressed since it
-    went down with exactly the configured modifier held (`modState`, the
-    state before the event). Deciding on release is what lets
-    combinations that merely start the same way (Ctrl+Win+Arrow for
-    virtual desktops, Shift+Win+S for screenshots) reach Windows intact;
-    the old keydown-time design swallowed Win and broke them. Auto-repeat
-    is a keydown of a key already down — decided from events, not timing,
-    since repeat delays are user-adjustable (up to 20s with FilterKeys) —
-    and `reset` (on a desktop switch) keeps a key-up lost to the secure
-    desktop (UAC, lock screen) from wedging a key as "down".
-  - `bindings` (prefix + OFF/ON keys, `validate`), `hotkeyKeys` (the
-    selectable keys; ones whose lone-tap effect fires on key-up itself,
-    like Apps, are deliberately absent), prefix/key parsing and naming.
-  - `autoOffRules`: `Terminals` (exe names; fire only when focus arrives
-    from another exe, because a terminal reports focus events of its own
-    while Japanese is being typed in it) and `AddressBars` (`exe` +
-    localized accessible name, matched only for `ROLE_SYSTEM_TEXT` outside
-    `chromiumPageClass`, so a web page can't trigger it and page focus
-    isn't queried). Chrome reports focus entering its address bar but
-    nothing when focus leaves it for the page, so address-bar rules fire on
-    every matching event.
-  - `settings` / `defaultSettings` / `applyFlag` / `resolveSettings`
-    (this run's flags over the saved settings, validated as a whole),
-    `marshalSettings` / `unmarshalSettings`, `unquote` (rules copied from
-    the `[focus]` log keep their quotes otherwise), `runCommand`, and the
-    formatting helpers (`formatTrayTooltip`, `formatIMEActionLog`,
-    `formatFocusLog`, `formatKeyWithMods`, `buildKeyLParam`).
-- **`ui_text.go`** — every string the GUI shows (tray menu, settings and
-  log windows, balloons, error boxes) as one `uiText` per language,
-  `uiTextEN` / `uiTextJA`. `uiTextFor` picks English when Windows' display
-  language (`GetUserDefaultUILanguage`, read once in `main` into `ui`) is
-  English, and Japanese otherwise — Japanese is the default, since the
-  tool is for typing Japanese. Errors the GUI can show are typed
-  (`errSameKey`, `prefixConflictError`, ...) so `localizeError` can render
-  them in either language; their `Error()` is the English text. Logs and
-  command-line output stay English (they're for diagnosing). When adding
-  a GUI string, add it to both catalogs (`TestUITextComplete` checks) and
-  size its control for the longer of the two.
-- **`sayuw-ime_test.go`** — tests for the above; this is what
-  `task test` actually runs.
-- **`smoke_windows_test.go`** — `task smoke`'s tests, which need a real
-  Windows desktop: settings load, the settings window in both languages
-  (the listed control IDs present, every label and combo box item fits its
-  control, screenshots to `smoke-out/`), setting the window's controls to
-  three non-default cases and reading them back plus through a JSON
-  save/load (each field differs from its zero value and its default in
-  some case, and the window starts on other settings, so neither a
-  forgotten control nor ignoring the controls altogether can pass),
-  GDI/USER objects not growing over open/close cycles, the
-  hook callback's per-key cost, the log window, and hook installation.
-  Windows are opened off-screen without activation (`offscreenWindows`)
-  and captured with `PrintWindow(…, 0)`, since DWM never draws an
-  off-screen window. Each test calls `runtime.LockOSThread` and avoids
-  `t.Run`: windows belong to their creating thread, and a goroutine that
-  moves to another thread deadlocks sending messages to its own windows.
-- **`winres/`** — `go-winres` input: `winres.json` (icon group + version
-  info, e.g. `ProductName: "Sayuw IME"`) and `icon-*.png` (one PNG per
-  target resolution — go-winres decodes each via Go's standard `image`
-  package, which is why these are plain PNGs rather than a pre-built
-  `.ico`; feeding it a `.ico` directly fails with "image: unknown
-  format"). `task winres` runs `go-winres make` to produce
-  `rsrc_windows_amd64.syso`, which `go build` links in automatically. The
-  `.syso` is gitignored like the `.exe`.
+フックのスレッドは、最新の IME の要求を `latestRequest`(アトミックなポインタ)でメインスレッドに渡します。
+新しい要求は、まだ処理されていない古い要求を上書きします。キューに並んだり、捨てられたりはしません。
+キーのログは、捨てられてもよい `hookLogs` チャネルで渡します。
+そして、トレイのウィンドウに `wmHookEvent` を送って、メインスレッドを起こします。
+スレッドをまたいで共有するほかの状態は、次の 3 つです。
+
+- `activeBindings`(`atomic.Pointer[bindings]`。`applySettings` が書き込みます)
+- `logKeys`(`atomic.Bool`。`syncLogKeys` が `logging()` と同期させます)
+- `resetHook`(デスクトップが切り替わったときにセットします)
+
+## ファイル
+
+### `main.go`(`//go:build windows`)
+
+引数の処理と、プロセスの起動・終了を担当します。
+
+- **通常の起動(`startInBackground`):** `os.Executable()` を `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` で起動し直します。
+  起動元のターミナルとコンソールを共有したプロセスは、ターミナルと一緒に終了してしまうためです。
+  起動し直した子プロセスは、環境変数 `SAYUW_IME_DETACHED` で自分が子だと判断し、さらに起動し直すのを防ぎます。
+  親プロセスは、子が 2 つの名前付きイベント(`SAYUW_IME_EVENTS` + `-ready` / `-failed`)のどちらかをセットするか、`exitHandedOff` で終了するまで、最大 10 秒待ちます。
+  こうして、起動に失敗した子を見失わずに報告します。
+  使える標準出力がない場合(`haveOutput`。子プロセスや、エクスプローラーやログイン時の起動)、`fatalf` はメッセージボックスを出します。
+  メッセージボックスは閉じるまで処理を止めるので、先に `-failed` をセットします。
+  `visitedFlagArgs` は、その回だけの引数を子プロセスに引き継ぎます。
+- **多重起動の防止:** `run` は `Local\sayuw-ime` ミューテックスを持ち続けます。
+  2 つ目の起動(`handOff`)は、1 つ目のトレイのウィンドウをクラス名で探し、`AllowSetForegroundWindow(相手の pid)` を呼んでから `wmOpenSettings` を送ります。
+  1 つ目はウィンドウを作る前にミューテックスを取るので、ウィンドウが見つからないときは、最大 3 秒探し直します。
+  トレイのウィンドウはこのメッセージを UIPI の制限から外している(`ChangeWindowMessageFilterEx`)ので、常駐中の sayuw-ime が管理者権限で動いていても引き継げます。
+- **`registerStartup` / `unregisterStartup` / `isStartupRegistered`:** ユーザーごとの `HKCU\...\CurrentVersion\Run` の値を扱います(管理者権限は不要です)。
+  登録するのは exe のパスだけで、引数は付けません。
+  引数を付けると、ログインのたびに、設定画面で保存した内容を上書きしてしまうためです。
+  `runCommand` は、ドキュメントに書かれた上限の 260 文字を超えるコマンドラインを拒否します。
+  上限を超えると、Windows はログイン時に黙って起動しないためです。
+
+### `hook.go`(`//go:build windows`)
+
+フックのスレッドです。
+
+- キーボードフックはキー入力を `hotkeyMachine`(後述)に渡し、キーを押した入力は握りつぶしません。
+- 単独で押して離すと効果が出るキー(`needsMask`: Win はスタートメニューを、Alt はメニューバーを開きます)の操作をホットキーとして認識したときは、そのキーを離した入力を握りつぶします。
+  代わりに、`vkMask` の押下と解放、続いて同じキーの解放を、`SendInput` で注入します(`injectMaskedRelease`)。
+  これで Windows には、キーの組み合わせとして見えます。
+- `SendInput` が 3 件すべてを注入できなかったときは、本物のキーを離した入力をそのまま通します。
+  代わりの入力なしに握りつぶすと、キーが押されたままになり、そのあとの入力がショートカットとして扱われてしまうためです。
+  ほかのキーを離した入力は、入れ替えません。
+- 注入した入力には `dwExtraInfo` に `injectedMarker` を付け、フックはそれを素通りさせます。
+- 要求には、キーを押した時点の前面ウィンドウを記録します。
+  メインスレッド側の `handleHookEvents` は、要求を処理する前にフォーカスが移っていたら、その要求を捨てます。
+- マウスフックは、判定中の操作を取り消すだけです(Alt + クリックや Win + ドラッグは、ホットキーの操作ではありません)。
+- メインスレッドで受けた `EVENT_SYSTEM_DESKTOPSWITCH` の WinEvent は `resetHook` をセットし、フックは次のイベントの前に状態機械をリセットします。
+
+### `ime.go`(`//go:build windows`)
+
+`setIMEOpenStatus` があります。
+
+- キーボードフォーカスのあるウィンドウの既定の IME ウィンドウ(`ImmGetDefaultIMEWnd`)に、`WM_IME_CONTROL` / `IMC_SETOPENSTATUS` を送ります。
+  既定の IME ウィンドウはスレッドごとにあり、フォーカスのあるコントロールが前面のウィンドウとは別のスレッドにある場合もあるので、対象のウィンドウは `GetGUIThreadInfo` で求めます。
+- 送ったあとは `IMC_GETOPENSTATUS` で状態を読み直し、ログ用に `imeResult`(アクセス拒否、タイムアウト、無視されたなど)を返します。
+- IME ウィンドウを経由する方法が、他のプロセスの IME を操作する手段として、ドキュメントに書かれた方法です。
+  他のプロセスの HIMC に `ImmSetOpenStatus` を使う方法は、確実ではありません。
+- `SendMessageTimeoutW`(`SMTO_ABORTIFHUNG`、200 ミリ秒)で、応答しないアプリに待たされる時間を制限します。
+
+### `focus.go`(`//go:build windows`)
+
+プロセス外の `SetWinEventHook(EVENT_OBJECT_FOCUS)` です。
+
+- フォーカスが変わるたびに、`autoOffRules.shouldForceIMEOff`(後述)で自動 OFF するかを判定します。
+- `logging()` の間は、exe 名・ウィンドウクラス・MSAA の役割と名前をログに出します。
+  このログを見て、判定のルールを決めました。利用者が、新しいアドレスバーのルールに使う名前を調べるのにも使います。
+- 前面のアプリが管理者権限で動いているときは、1 回の起動につき 1 度だけ、トレイから通知します(`processElevated`。トークンを開けないときも、管理者権限とみなします)。
+  Windows は、管理者権限のウィンドウへのキー入力を、管理者権限でないフックに渡さないので、ホットキーが黙って効かなくなるためです。
+  この確認は、起動時と、プロセスが変わるたびに行います(`lastFocusPID`。通常のメモ帳と管理者権限のメモ帳は exe 名が同じなので、プロセス ID で比べます)。
+
+注意する点は次のとおりです。
+
+- MSAA の呼び出しの間にもメッセージが処理されるので、古いフォーカスイベントの処理の途中に、新しいイベントが処理されることがあります。
+  `focusGen` によって、古いほうの判定は捨てられます。
+- ルートウィンドウが前面のウィンドウではないフォーカスイベントは、無視します。
+  IME の変換候補ウィンドウ(Copilot Keyboard の `APNGWndCls` など)は、入力先のアプリのプロセスの中にあり、開いたときにフォーカスを通知します。
+  これに反応すると、変換の途中で IME がオフになってしまいました。
+- `lastFocusExe`(起動時に、前面のウィンドウの値で初期化します)によって、ターミナルのルールは、別の exe からフォーカスが移ってきたときだけ働きます。
+- MSAA(`AccessibleObjectFromEvent` と、`comCall` による `IAccessible` の vtable の直接呼び出し)で問い合わせると、Chromium はアクセシビリティツリーを作ります。
+  そのため、ログを出していないときは、`focusNeedsAccessible` がアドレスバーのルールに必要と判断した場合にだけ問い合わせます。
+  `comCall` には、渡したポインタを有効に保つために、`//go:uintptrescapes` が必要です。
+  値渡しの `VARIANT` の引数は、x64 の ABI に従い、16 バイト境界にそろえたコピー(`alignedVariant`)へのポインタとして渡します。
+
+### `settings.go`(`//go:build windows`)
+
+`loadSettings` / `saveSettings` があります。
+
+- すべての設定を、レジストリの `Settings` という 1 つの値に、JSON として保存します。
+  変換する `marshalSettings` / `unmarshalSettings` は、Linux でテストできるように `sayuw-ime.go` にあります。
+  1 回の書き込みで保存されるので、新旧の値が混ざることはありません。
+- `loadLegacySettings` は、以前の「1 つの設定に 1 つの値」の形式を読みます。
+- ほかに、`applySettings` / `currentSettings` と、自動起動の登録でも使う `regGetString` / `regSetString` があります。
+
+### `settingswindow.go`(`//go:build windows`)
+
+`設定...` の画面です。
+
+- 標準のコントロール(修飾キーのラジオボタン、キーのコンボボックス、自動 OFF のチェックボックス、ルール一覧の複数行の入力欄、ログイン時の起動のチェックボックス)を、96 DPI のピクセルで配置し、`dpiScale` で拡大します。
+  画面は、マウスカーソルのあるモニターの中央に開きます。
+- 位置は数値で直接指定しているので、コントロールを 1 つ足すときは、その下のものをすべてずらし、`settingsClientH` も増やす必要があります。
+- メッセージループは、この画面に `IsDialogMessageW` を使います(Tab、Enter / Esc)。
+- `OK` を押すと、`settingsFromWindow` でコントロールの値を読みます。
+  空の設定から組み立てるので、読み忘れたコントロールがあれば、スモークテストの往復テストで見つかります。
+  そのあと、検証、保存、反映の順に行い(保存に失敗したら、何も反映しません)、最後に自動起動を登録または解除します。
+  どこかで失敗したら、メッセージボックスを出し、画面は開いたままにします。
+
+### `tray.go`(`//go:build windows`)
+
+通知領域のアイコン(`Shell_NotifyIconW`)、メニュー、バルーンと、それらのメッセージや `wmHookEvent` / `wmOpenSettings` を受け取る非表示のウィンドウです。
+
+- シェルがアイコンの登録を拒否したときは、`ensureTrayIcon` がタイマーで再試行します。
+  ログイン時の起動がエクスプローラーより先になることがあり、エクスプローラーの再起動後の `TaskbarCreated` でも同じことが起きるためです。
+  唯一の UI であるアイコンがないと、常駐中の sayuw-ime は、タスクマネージャーからしか終了できません。
+- `showTrayBalloon` は、常に警告のアイコンで表示します。
+- アイコンは、`winres/winres.json` が付けたグループ名 `APP` で読み込みます。
+
+### `logwindow.go`(`//go:build windows`)
+
+`押したキーを表示` の画面です。
+
+- 読み取り専用の複数行の EDIT が 1 つあり、`maxLogLines` 行までを残します。
+- ログの出力は、すべて `logLine` を通ります(`-debug` なら標準出力へ、画面が開いていれば画面へ)。
+  ログのためだけの処理をする前には、呼び出し側が `logging()` を確認します。
+- `AllocConsole` のコンソールではなく独自のウィンドウにしているのは、コンソールを閉じると、それに接続しているプロセス(フックを持つ sayuw-ime)も終了するためです。
+  このウィンドウを閉じても、ログ表示が止まるだけです。
+
+### `sayuw-ime.go`
+
+ビルドタグのない、OS に依存しない純粋ロジックです。どの環境でもビルドとテストができます。
+
+- **`hotkeyMachine`:** ホットキーを「押して離す操作」として認識します。
+  指定した修飾キーだけを押した状態でキーを押し、そのあとほかのキーもマウスのボタンも押さずにキーを離したときに、動作が発火します(`modState` は、そのイベントの直前の状態です)。
+  離した時点で判定するので、途中までが同じ組み合わせ(仮想デスクトップの Ctrl+Win+矢印、画面の切り取りの Shift+Win+S)は、そのまま Windows に届きます。
+  以前の、押した時点で判定する方式は、Win キーを握りつぶして、これらを壊していました。
+  自動リピートは「すでに押されているキーの押下」として、時間ではなくイベントで判定します。
+  リピートまでの時間は利用者が変えられる(フィルターキー機能では最大 20 秒)ためです。
+  デスクトップが切り替わったときの `reset` は、セキュアデスクトップ(UAC、ロック画面)で失われたキーの解放によって、キーが押されたままと扱われるのを防ぎます。
+- **`bindings` と `hotkeyKeys`:** 修飾キーと OFF / ON のキー、その検証(`validate`)、選べるキーの一覧、修飾キーとキーの解析と名前です。
+  アプリケーションキーのように、キーを離したときに効果が出るキーは、わざと選べるキーに含めていません。
+- **`autoOffRules`:**
+  - `Terminals`(exe 名): 別の exe からフォーカスが移ってきたときだけ働きます。
+    ターミナルは、日本語を入力している間にも、自分でフォーカスイベントを出すためです。
+  - `AddressBars`(`exe` と、表示言語ごとのアクセシビリティ上の名前): `ROLE_SYSTEM_TEXT` で、`chromiumPageClass` 以外のときだけ一致します。
+    そのため、Web ページからは発火させられず、ページ内のフォーカスには問い合わせもしません。
+    Chrome は、アドレスバーにフォーカスが入ったことは通知しますが、ページに移ったことは通知しないので、アドレスバーのルールは一致するイベントのたびに働きます。
+- **設定とその他:** `settings` / `defaultSettings` / `applyFlag` / `resolveSettings`(その回の引数を保存済みの設定に重ね、全体を検証します)、`marshalSettings` / `unmarshalSettings`、`unquote`(`[focus]` のログから写したルールの引用符やエスケープを元に戻します)、`runCommand`、表示用の関数(`formatTrayTooltip`、`formatIMEActionLog`、`formatFocusLog`、`formatKeyWithMods`、`buildKeyLParam`)があります。
+
+### `ui_text.go`
+
+GUI に表示するすべての文言(トレイのメニュー、設定画面とログ画面、バルーン、エラーのダイアログ)を、言語ごとに 1 つの `uiText`(`uiTextEN` / `uiTextJA`)にまとめています。
+
+- `uiTextFor` は、Windows の表示言語(`GetUserDefaultUILanguage`。`main` で 1 度だけ読んで `ui` に入れます)が英語なら英語を、それ以外なら日本語を選びます。
+  日本語を入力するためのツールなので、既定は日本語です。
+- GUI に表示するエラーは型にしてあり(`errSameKey`、`prefixConflictError` など)、`localizeError` でどちらの言語でも表示できます。`Error()` は英語の文を返します。
+- ログとコマンドラインの出力は、英語のままです(不具合を調べるためのものだからです)。
+- GUI の文言を足すときは、両方の言語に入れ(`TestUITextComplete` が確認します)、長いほうの言語に合わせてコントロールの大きさを決めます。
+
+### `sayuw-ime_test.go`
+
+上記のテストです。`task test` が実行するのは、このファイルです。
+
+### `smoke_windows_test.go`
+
+`task smoke` のテストです。実際の Windows のデスクトップが必要です。次を確かめます。
+
+- 設定の読み込み
+- 両方の言語の設定画面: 一覧にあるコントロールの ID がそろっているか、すべてのラベルとコンボボックスの選択肢がコントロールの幅に収まるか。画像を `smoke-out/` に保存します
+- 設定画面の往復: コントロールを既定以外の 3 通りの値に設定し、読み出した値と、それを JSON に保存して読み込み直した値を確かめます。
+  各項目は、どれかの例でゼロ値と異なり、別の例で既定値と異なります。
+  また、画面は別の設定で開くので、読み忘れたコントロールがある実装も、コントロールをまったく読まない実装も、テストを通りません
+- 開閉を繰り返しても、GDI / USER オブジェクトが増えないか
+- フックの処理時間(1 回のキー入力あたり)
+- ログ画面
+- フックの導入
+
+ウィンドウは画面の外に、アクティブにせずに開き(`offscreenWindows`)、`PrintWindow(…, 0)` で画像にします。
+DWM は、画面の外のウィンドウを描画しないためです。
+
+各テストは `runtime.LockOSThread` を呼び、`t.Run` を使いません。
+ウィンドウは作ったスレッドのものなので、goroutine が別のスレッドに移ると、自分のウィンドウへのメッセージの送信で止まってしまうためです。
+
+### `winres/`
+
+`go-winres` の入力です。`winres.json`(アイコンのグループとバージョン情報。例: `ProductName: "Sayuw IME"`)と、解像度ごとの PNG の `icon-*.png` があります。
+
+- go-winres は Go 標準の `image` パッケージで画像を読むので、`.ico` ではなく PNG にしています(`.ico` をそのまま渡すと "image: unknown format" で失敗します)。
+- `task winres` が `go-winres make` で `rsrc_windows_amd64.syso` を作り、`go build` はこれを自動でリンクします。
+- `.syso` は、`.exe` と同じく git の管理対象外です。

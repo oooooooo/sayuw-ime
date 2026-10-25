@@ -1,0 +1,4 @@
+# The docs are Japanese, written one sentence per line: wrapping inside a
+# sentence makes renderers put a space between Japanese characters, so a
+# line-length limit would force either that or awkward breaks.
+MD013: false
