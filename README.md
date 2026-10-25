@@ -159,18 +159,16 @@ WSL に取得したリポジトリも残るので、要らなければ削除し�
 ### PowerShell でアンインストールする
 
 sayuw-ime を起動できないときは、PowerShell で次を実行します。
-`-uninstall` だけでは自動起動の登録しか消えず、exe と設定は残ります。
+exe を起動しないので、exe が壊れていたり、すでに消えていたりしても使えます。
 
 ```powershell
 taskkill /F /IM sayuw-ime.exe
-$exe = "$env:LOCALAPPDATA\sayuw-ime\sayuw-ime.exe"
-Start-Process -Wait $exe -ArgumentList "-uninstall"
+Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name sayuw-ime -ErrorAction SilentlyContinue
 Remove-Item -Recurse "$env:LOCALAPPDATA\sayuw-ime"
 Remove-Item -Recurse "HKCU:\Software\sayuw-ime" -ErrorAction SilentlyContinue
 ```
 
-3 行目は、exe の終了を待ってから次に進むために `Start-Process -Wait` を使っています。
-`&` で実行すると待たないので、4 行目で exe を削除できないことがあります。
+2 行目は自動起動の登録を、3 行目は exe を、4 行目は設定を消します。
 sayuw-ime が動いていなければ、1 行目のエラーは無視してかまいません。
 
 ## 開発
