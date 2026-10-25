@@ -186,7 +186,7 @@ func createSettingsWindow() error {
 	hwnd, _, err := procCreateWindowExW.Call(
 		windowExStyle(),
 		uintptr(unsafe.Pointer(className)),
-		uintptr(unsafe.Pointer(utf16Ptr(ui.SettingsTitle))),
+		uintptr(unsafe.Pointer(utf16Ptr(formatWindowTitle(ui.SettingsTitleFormat)))),
 		style,
 		uintptr(x), uintptr(y), uintptr(w), uintptr(h),
 		0, 0,

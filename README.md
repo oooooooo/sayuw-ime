@@ -2,8 +2,8 @@
 
 ![sayuw-ime](sayuw-ime.png)
 
-`Ctrl + 左Win` で日本語 IME を OFF、`Ctrl + 右Win` で ON にする Windows 常駐ツールです。
-どのアプリにフォーカスがあっても効きます。
+`Ctrl + 左 Win` で日本語 IME を OFF、`Ctrl + 右 Win` で ON にする Windows 常駐ツールです。
+
 キーは設定で変えられるので、右 Win キーのないノート PC では、例えば「左 Alt 単独で OFF、右 Alt 単独で ON」にできます。
 
 また、日本語をほとんど入力しない次の場所にフォーカスが移ると、IME を自動で OFF にします(対象は設定で変えられます)。
@@ -86,6 +86,7 @@ Remove-Item -Recurse "HKCU:\Software\win-win-ime" -ErrorAction SilentlyContinue
 - `終了`: sayuw-ime を終了します。
 
 メニューと設定画面は、Windows の表示言語が英語なら英語、それ以外なら日本語で表示します。
+設定画面とログウィンドウのタイトルには、動いている sayuw-ime のバージョンが出ます。
 
 アイコンが見当たらないときは、タスクバー右下の `^` の中を探してください。
 

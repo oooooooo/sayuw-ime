@@ -297,6 +297,22 @@ func TestFormatTrayTooltip(t *testing.T) {
 	}
 }
 
+func TestFormatWindowTitle(t *testing.T) {
+	tests := []struct {
+		format, want string
+	}{
+		{uiTextEN.SettingsTitleFormat, "sayuw-ime " + version + " settings"},
+		{uiTextJA.SettingsTitleFormat, "sayuw-ime " + version + " の設定"},
+		{uiTextEN.LogTitleFormat, "sayuw-ime " + version + " - pressed keys"},
+		{uiTextJA.LogTitleFormat, "sayuw-ime " + version + " - 押したキー"},
+	}
+	for _, tt := range tests {
+		if got := formatWindowTitle(tt.format); got != tt.want {
+			t.Errorf("formatWindowTitle(%q) = %q, want %q", tt.format, got, tt.want)
+		}
+	}
+}
+
 func TestUITextComplete(t *testing.T) {
 	for name, ui := range map[string]uiText{"en": uiTextEN, "ja": uiTextJA} {
 		v := reflect.ValueOf(ui)

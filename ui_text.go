@@ -17,11 +17,13 @@ type uiText struct {
 	// KeyLabels name the selectable hotkey keys (see hotkeyKeys).
 	KeyLabels  map[uint32]string
 	PrefixNone string
-	LogTitle   string
+	// LogTitleFormat and SettingsTitleFormat take the version (see
+	// formatWindowTitle).
+	LogTitleFormat string
 
-	SettingsTitle, HotkeysGroup, Modifier, OffKey, OnKey string
-	AutoOff, Terminals, Startup, OK, Cancel              string
-	AddressBars, AddressBarsHint, ShowKeys               string
+	SettingsTitleFormat, HotkeysGroup, Modifier, OffKey, OnKey string
+	AutoOff, Terminals, Startup, OK, Cancel                    string
+	AddressBars, AddressBarsHint, ShowKeys                     string
 
 	// ElevatedTitle / ElevatedFormat (which takes the exe name, or
 	// ElevatedSomeApp when it's unknown) warn about apps sayuw-ime can't
@@ -45,22 +47,22 @@ var uiTextEN = uiText{
 		vkLMenu: "Left Alt", vkRMenu: "Right Alt",
 		vkRControl: "Right Ctrl",
 	},
-	PrefixNone: "None",
-	LogTitle:   "sayuw-ime - pressed keys",
+	PrefixNone:     "None",
+	LogTitleFormat: "sayuw-ime %s - pressed keys",
 
-	SettingsTitle:   "sayuw-ime settings",
-	HotkeysGroup:    "Hotkeys",
-	Modifier:        "Modifier:",
-	OffKey:          "IME OFF key:",
-	OnKey:           "IME ON key:",
-	AutoOff:         "Turn the IME off in the terminals and address bars below",
-	Terminals:       "Terminals:",
-	AddressBars:     "Address bars:",
-	AddressBarsHint: "exe: accessible name (find names in the Show pressed keys log)",
-	ShowKeys:        "Show pressed keys...",
-	Startup:         "Start at Windows login",
-	OK:              "OK",
-	Cancel:          "Cancel",
+	SettingsTitleFormat: "sayuw-ime %s settings",
+	HotkeysGroup:        "Hotkeys",
+	Modifier:            "Modifier:",
+	OffKey:              "IME OFF key:",
+	OnKey:               "IME ON key:",
+	AutoOff:             "Turn the IME off in the terminals and address bars below",
+	Terminals:           "Terminals:",
+	AddressBars:         "Address bars:",
+	AddressBarsHint:     "exe: accessible name (find names in the Show pressed keys log)",
+	ShowKeys:            "Show pressed keys...",
+	Startup:             "Start at Windows login",
+	OK:                  "OK",
+	Cancel:              "Cancel",
 
 	ElevatedTitle: "sayuw-ime can't control this app",
 	ElevatedFormat: "%s runs as administrator, so sayuw-ime's hotkeys don't work in it. " +
@@ -88,22 +90,22 @@ var uiTextJA = uiText{
 		vkLMenu: "左 Alt", vkRMenu: "右 Alt",
 		vkRControl: "右 Ctrl",
 	},
-	PrefixNone: "なし",
-	LogTitle:   "sayuw-ime - 押したキー",
+	PrefixNone:     "なし",
+	LogTitleFormat: "sayuw-ime %s - 押したキー",
 
-	SettingsTitle:   "sayuw-ime の設定",
-	HotkeysGroup:    "ホットキー",
-	Modifier:        "修飾キー:",
-	OffKey:          "IME オフのキー:",
-	OnKey:           "IME オンのキー:",
-	AutoOff:         "下のターミナルやアドレスバーでは IME を自動でオフにする",
-	Terminals:       "ターミナル:",
-	AddressBars:     "アドレスバー:",
-	AddressBarsHint: "exe 名: アクセシビリティ名(「押したキーを表示」で確認できます)",
-	ShowKeys:        "押したキーを表示...",
-	Startup:         "Windows へのログイン時に起動する",
-	OK:              "OK",
-	Cancel:          "キャンセル",
+	SettingsTitleFormat: "sayuw-ime %s の設定",
+	HotkeysGroup:        "ホットキー",
+	Modifier:            "修飾キー:",
+	OffKey:              "IME オフのキー:",
+	OnKey:               "IME オンのキー:",
+	AutoOff:             "下のターミナルやアドレスバーでは IME を自動でオフにする",
+	Terminals:           "ターミナル:",
+	AddressBars:         "アドレスバー:",
+	AddressBarsHint:     "exe 名: アクセシビリティ名(「押したキーを表示」で確認できます)",
+	ShowKeys:            "押したキーを表示...",
+	Startup:             "Windows へのログイン時に起動する",
+	OK:                  "OK",
+	Cancel:              "キャンセル",
 
 	ElevatedTitle: "sayuw-ime はこのアプリを操作できません",
 	ElevatedFormat: "%s は管理者権限で動いているため、sayuw-ime のホットキーが効きません。" +
