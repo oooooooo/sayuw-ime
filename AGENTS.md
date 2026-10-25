@@ -3,6 +3,7 @@
 このリポジトリで作業する AI コーディングエージェント向けの案内です。
 
 - 設計の詳細とその理由は [docs/architecture.md](docs/architecture.md) にあります。ファイルを変更する前に、そのファイルの節を読んでください。
+- README.md は利用者向けです。開発の手順(task のコマンドなど)は [docs/development.md](docs/development.md) に書いてください。
 - 調査したうえで、やらないと決めた案や先送りした案(Rust への書き直し、メモリの調整など)は [docs/decisions.md](docs/decisions.md) にあります。新しい案を出す前に確認してください。
 
 ## 概要
