@@ -1,5 +1,7 @@
 # sayuw-ime
 
+![sayuw-ime](sayuw-ime.png)
+
 `Ctrl + 左Win` で日本語 IME を OFF、`Ctrl + 右Win` で ON にする Windows 常駐ツールです。
 どのアプリにフォーカスがあっても効きます。
 キーは設定で変えられるので、右 Win キーのないノート PC では、例えば「左 Alt 単独で OFF、右 Alt 単独で ON」にできます。
@@ -102,7 +104,7 @@ Remove-Item -Recurse "HKCU:\Software\win-win-ime" -ErrorAction SilentlyContinue
 
 アドレスバーの名前はブラウザーの表示言語で変わります。
 Chrome の日本語・英語以外の表示言語や、Edge などのほかのブラウザーで使うには、
-`押したキーを表示` を開いてからアドレスバーをクリックし、
+`アドレスバー` の横の `押したキーを表示...` ボタン(トレイのメニューの `押したキーを表示` と同じ)でログウィンドウを開いてからアドレスバーをクリックし、
 ログの `[focus] exe=... name=...` の値を `アドレスバー` に 1 行で追加してください。
 例えばログが `[focus] exe="msedge.exe" class="..." role="..." name="アドレスと検索バー"` なら、
 `msedge.exe: アドレスと検索バー` と書きます(引用符は付けても付けなくてもかまいません)。

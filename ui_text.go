@@ -21,7 +21,7 @@ type uiText struct {
 
 	SettingsTitle, HotkeysGroup, Modifier, OffKey, OnKey string
 	AutoOff, Terminals, Startup, OK, Cancel              string
-	AddressBars, AddressBarsHint                         string
+	AddressBars, AddressBarsHint, ShowKeys               string
 
 	// ElevatedTitle / ElevatedFormat (which takes the exe name, or
 	// ElevatedSomeApp when it's unknown) warn about apps sayuw-ime can't
@@ -57,6 +57,7 @@ var uiTextEN = uiText{
 	Terminals:       "Terminals:",
 	AddressBars:     "Address bars:",
 	AddressBarsHint: "exe: accessible name (find names in the Show pressed keys log)",
+	ShowKeys:        "Show pressed keys...",
 	Startup:         "Start at Windows login",
 	OK:              "OK",
 	Cancel:          "Cancel",
@@ -99,6 +100,7 @@ var uiTextJA = uiText{
 	Terminals:       "ターミナル:",
 	AddressBars:     "アドレスバー:",
 	AddressBarsHint: "exe 名: アクセシビリティ名(「押したキーを表示」で確認できます)",
+	ShowKeys:        "押したキーを表示...",
 	Startup:         "Windows へのログイン時に起動する",
 	OK:              "OK",
 	Cancel:          "キャンセル",

@@ -54,6 +54,7 @@ const (
 	idTerminals   = 111
 	idAddressBars = 112
 	idStartup     = 113
+	idShowKeys    = 114
 
 	colorBtnFace = 15
 	logPixelsY   = 90
@@ -61,7 +62,7 @@ const (
 
 	// Client-area size and layout, in 96-DPI pixels (see dpiScale).
 	settingsClientW = 440
-	settingsClientH = 400
+	settingsClientH = 410
 )
 
 // prefixRadios maps each prefix to its radio button.
@@ -261,14 +262,18 @@ func addSettingsControls(hwnd uintptr) {
 	addControl(hwnd, "BUTTON", ui.AutoOff, check, 16, 100, 412, 22, idAutoOff)
 	addControl(hwnd, "STATIC", ui.Terminals, label, 16, 126, 412, 18, 0)
 	addControl(hwnd, "EDIT", "", edit, 16, 146, 412, 64, idTerminals)
-	addControl(hwnd, "STATIC", ui.AddressBars, label, 16, 216, 412, 18, 0)
-	addControl(hwnd, "STATIC", ui.AddressBarsHint, label, 16, 235, 412, 18, 0)
-	addControl(hwnd, "EDIT", "", edit, 16, 256, 412, 64, idAddressBars)
+	addControl(hwnd, "STATIC", ui.AddressBars, label, 16, 222, 240, 18, 0)
+	// Next to the rules it helps write: the log's [focus] lines name the
+	// address bars, and the log window opens beside this one so a line
+	// can be copied over.
+	addControl(hwnd, "BUTTON", ui.ShowKeys, child|wsTabStop|wsGroup|bsPush, 268, 216, 160, 26, idShowKeys)
+	addControl(hwnd, "STATIC", ui.AddressBarsHint, label, 16, 245, 412, 18, 0)
+	addControl(hwnd, "EDIT", "", edit, 16, 266, 412, 64, idAddressBars)
 
-	addControl(hwnd, "BUTTON", ui.Startup, check, 16, 328, 412, 22, idStartup)
+	addControl(hwnd, "BUTTON", ui.Startup, check, 16, 338, 412, 22, idStartup)
 
-	addControl(hwnd, "BUTTON", ui.OK, child|wsTabStop|wsGroup|bsDefPush, 256, 360, 80, 28, idOK)
-	addControl(hwnd, "BUTTON", ui.Cancel, child|wsTabStop|bsPush, 348, 360, 80, 28, idCancel)
+	addControl(hwnd, "BUTTON", ui.OK, child|wsTabStop|wsGroup|bsDefPush, 256, 370, 80, 28, idOK)
+	addControl(hwnd, "BUTTON", ui.Cancel, child|wsTabStop|bsPush, 348, 370, 80, 28, idCancel)
 
 	s := currentSettings()
 	for _, r := range prefixRadios {
@@ -378,6 +383,8 @@ func settingsWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintpt
 			}
 		case idCancel:
 			procDestroyWindow.Call(hwnd)
+		case idShowKeys:
+			showLogWindow()
 		}
 
 		return 0

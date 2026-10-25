@@ -37,6 +37,7 @@ const (
 	emSetLimitText = 0x00C5
 
 	swShow         = 5
+	swRestore      = 9
 	colorWindow    = 5
 	idcArrow       = 32512
 	defaultGUIFont = 17
@@ -50,6 +51,7 @@ var (
 	gdi32 = syscall.NewLazyDLL("gdi32.dll")
 
 	procShowWindow           = user32.NewProc("ShowWindow")
+	procIsIconic             = user32.NewProc("IsIconic")
 	procMoveWindow           = user32.NewProc("MoveWindow")
 	procLoadCursorW          = user32.NewProc("LoadCursorW")
 	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
@@ -87,6 +89,24 @@ func logLine(s string) {
 func toggleLogWindow() {
 	if logWindow != 0 {
 		procDestroyWindow.Call(logWindow)
+
+		return
+	}
+
+	showLogWindow()
+}
+
+// showLogWindow opens the log window, or brings it to the front when it's
+// already open. The settings window's button uses it rather than
+// toggleLogWindow: a user who clicks it again to find the window wants it
+// shown, not closed.
+func showLogWindow() {
+	if logWindow != 0 {
+		if iconic, _, _ := procIsIconic.Call(logWindow); iconic != 0 {
+			procShowWindow.Call(logWindow, swRestore)
+		}
+
+		showWindow(logWindow)
 
 		return
 	}
