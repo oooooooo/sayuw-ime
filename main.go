@@ -268,6 +268,13 @@ func run() {
 		fatalf("failed to start the keyboard hook: %v", err)
 	}
 
+	if exePath, err := executablePath(); err == nil {
+		err := registerStartupOnFirstRun(settingsKeyPath, exePath, registerStartup)
+		if err != nil && logging() {
+			logLine(fmt.Sprintf("[sayuw-ime] registering login startup on the first run: %v", err))
+		}
+	}
+
 	setStartupEvent("ready")
 
 	if debug {
@@ -517,13 +524,9 @@ func setStartupEvent(kind string) {
 // loadSettings), and flags on the Run entry would override whatever the
 // settings window saves at every login.
 func registerStartup() error {
-	exePath, err := os.Executable()
+	exePath, err := executablePath()
 	if err != nil {
-		return fmt.Errorf("resolve executable path: %w", err)
-	}
-
-	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
-		exePath = resolved
+		return err
 	}
 
 	cmd, err := runCommand(exePath)
@@ -532,6 +535,46 @@ func registerStartup() error {
 	}
 
 	return regSetString(runKeyPath, runValueName, cmd)
+}
+
+// executablePath is this executable's absolute path with symlinks
+// resolved: the path Windows should start at login, and the one
+// installedExeDir checks.
+func executablePath() (string, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("resolve executable path: %w", err)
+	}
+
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		exePath = resolved
+	}
+
+	return exePath, nil
+}
+
+// firstRunValueName, under the settings key, records the version that
+// first ran from the installed folder, so registerStartupOnFirstRun does
+// its job only once.
+const firstRunValueName = "FirstRunVersion"
+
+// registerStartupOnFirstRun registers login startup, which is on by
+// default, the first time the installed copy runs: when keyPath (the
+// settings key) doesn't exist yet. Anyone who has used sayuw-ime before
+// has that key, so a user who turned startup off keeps it off; after
+// Uninstall deletes the key, installing again counts as a first run.
+// Copies run from elsewhere are skipped, as only the installed copy may
+// register (see installedExeDir).
+func registerStartupOnFirstRun(keyPath, exePath string, register func() error) error {
+	if _, ok := installedExeDir(exePath, os.Getenv("LOCALAPPDATA")); !ok || registryKeyExists(keyPath) {
+		return nil
+	}
+
+	if err := register(); err != nil {
+		return err
+	}
+
+	return regSetString(keyPath, firstRunValueName, version)
 }
 
 // isStartupRegistered reports whether the Run value registerStartup writes

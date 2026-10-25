@@ -395,6 +395,52 @@ func TestSmokeUninstallCleanup(t *testing.T) {
 	t.Errorf("%s still exists 30s after the cleanup started", dir)
 }
 
+// TestSmokeRegisterStartupOnFirstRun runs the first-run check against a
+// throwaway key in place of HKCU\Software\sayuw-ime, with a stand-in for
+// registerStartup so the real Run entry is left alone.
+func TestSmokeRegisterStartupOnFirstRun(t *testing.T) {
+	const key = `Software\sayuw-ime-smoke-first-run`
+
+	if err := deleteRegistryTree(key); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = deleteRegistryTree(key) })
+
+	installed := filepath.Join(os.Getenv("LOCALAPPDATA"), "sayuw-ime", "sayuw-ime.exe")
+	elsewhere := filepath.Join(t.TempDir(), "sayuw-ime.exe")
+
+	calls := 0
+	register := func() error {
+		calls++
+
+		return nil
+	}
+
+	for _, step := range []struct {
+		name, exePath string
+		wantCalls     int
+	}{
+		// A build run from elsewhere neither registers nor uses up the
+		// first run.
+		{"elsewhere", elsewhere, 0},
+		{"first run", installed, 1},
+		{"second run", installed, 1},
+	} {
+		if err := registerStartupOnFirstRun(key, step.exePath, register); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+
+		if calls != step.wantCalls {
+			t.Errorf("%s: registered %d times in all, want %d", step.name, calls, step.wantCalls)
+		}
+	}
+
+	if v, ok := regGetString(key, firstRunValueName); !ok || v != version {
+		t.Errorf("%s = %q, %v; want %q", firstRunValueName, v, ok, version)
+	}
+}
+
 func TestSmokeHooksInstall(t *testing.T) {
 	smokeSetup(t)
 

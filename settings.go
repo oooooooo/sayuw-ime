@@ -16,9 +16,13 @@ const (
 
 	rrfRtRegSZ    = 0x00000002
 	rrfRtRegDWORD = 0x00000010
+	regRead       = 0x00020019 // KEY_READ
 )
 
-var procRegGetValueW = advapi32.NewProc("RegGetValueW")
+var (
+	procRegGetValueW  = advapi32.NewProc("RegGetValueW")
+	procRegOpenKeyExW = advapi32.NewProc("RegOpenKeyExW")
+)
 
 // settingsValueName holds all settings as one JSON document (see
 // marshalSettings), so saving is a single atomic registry write.
@@ -179,4 +183,18 @@ func regGetValue(subKey, name string, flags uint32, data unsafe.Pointer, size *u
 	)
 
 	return ret == 0
+}
+
+func registryKeyExists(subKey string) bool {
+	var hKey uintptr
+
+	ret, _, _ := procRegOpenKeyExW.Call(uintptr(hkeyCurrentUser), uintptr(unsafe.Pointer(utf16Ptr(subKey))),
+		0, regRead, uintptr(unsafe.Pointer(&hKey)))
+	if ret != 0 {
+		return false
+	}
+
+	procRegCloseKey.Call(hKey)
+
+	return true
 }
