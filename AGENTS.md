@@ -24,6 +24,7 @@ task test      # go test ./... (the OS-independent logic; runs anywhere)
 task vet       # go vet under GOOS=windows, with -unsafeptr=false
 task smoke     # Windows-only tests on this PC via WSL interop (see below)
 task build     # sayuw-ime.exe (needs go-winres on PATH)
+task deploy    # install + start: what to run after changing the code
 task install   # build, stop the running copy, copy to %LOCALAPPDATA%\sayuw-ime
 task start     # (re)start the installed copy; flags after --
 ```

@@ -21,7 +21,7 @@ OFF にするのはフォーカスが移った瞬間だけなので、そのあ�
 - WSL の中に、Go 1.26.2 以降、[Task](https://taskfile.dev/)、[go-winres](https://github.com/tc-hib/go-winres)
 
 go-winres は次のコマンドで入ります。
-入る場所(`$(go env GOPATH)/bin`)に PATH が通っていないと `task install` が失敗するので、通しておいてください。
+入る場所(`$(go env GOPATH)/bin`)に PATH が通っていないと `task deploy` が失敗するので、通しておいてください。
 
 ```sh
 go install github.com/tc-hib/go-winres@latest
@@ -34,18 +34,18 @@ WSL で、リポジトリを取得して、そのフォルダーで次を実行�
 ```sh
 git clone https://github.com/oooooooo/sayuw-ime.git
 cd sayuw-ime
-task install   # ビルドして %LOCALAPPDATA%\sayuw-ime にコピーする
-task start     # コピーした exe を起動する
+task deploy    # ビルドして %LOCALAPPDATA%\sayuw-ime にコピーし、起動する
 ```
 
-`task install` と `task start` は、動いている sayuw-ime を先に止めます。
-コードを更新したときも、同じ 2 つを実行してください。
+`task deploy` は、動いている sayuw-ime を先に止めます。
+コードを更新したときも、`task deploy` を実行してください。
+コピーだけ(`task install`)、起動だけ(`task start`)を個別に実行することもできます。
 sayuw-ime が動いているときにもう一度起動すると、2 つ目は起動せず、動いている sayuw-ime の設定画面が開きます。
 
 Windows へのログイン時に自動で起動させるには、トレイアイコンの右クリックメニューの `設定...` で
 `Windows へのログイン時に起動する` をオンにします。
 
-> 自動起動の登録は、`%LOCALAPPDATA%\sayuw-ime` にコピーした exe(`task start` で起動したもの)で行ってください。
+> 自動起動の登録は、`%LOCALAPPDATA%\sayuw-ime` にコピーした exe(`task deploy` で起動したもの)で行ってください。
 > WSL 側のパスの exe で登録すると、Windows の「スタートアップ アプリ」一覧にアイコンとアプリ名が表示されません。
 
 ### win-win-ime からの移行
@@ -118,7 +118,8 @@ JIS キーボードなら、Microsoft IME の設定で「無変換キー = IME �
 ## コマンドライン引数
 
 `task start -- -prefix shift` のように、`--` の後に付けて指定します。
-`task start` は、動いている sayuw-ime をいったん止めてから起動します。
+`task deploy -- -prefix shift` のように、`task deploy` にも付けられます。
+`task start` と `task deploy` は、動いている sayuw-ime をいったん止めてから起動します。
 sayuw-ime が動いているときに exe を直接起動しても、引数は効きません(動いている sayuw-ime の設定画面が開くだけです)。
 例外は `-startup` と `-uninstall` の登録処理で、これらは動いている sayuw-ime を止めずに、PowerShell で直接実行できます。
 
@@ -154,7 +155,8 @@ sayuw-ime.exe はウィンドウを持つアプリとしてビルドしている
   `%LOCALAPPDATA%` に置いたまま管理者権限で動かすと、同じユーザーで動くほかのプログラムが exe を差し替えて、管理者権限を奪えてしまいます。
 - 日本語以外の入力方式(英語配列など)を選んでいるときは、IME ON にしても日本語入力にはなりません。
   sayuw-ime は IME の ON / OFF だけを切り替えます。
-- `task install` / `task start` は WSL から Windows を操作する前提です(WSL のない Windows では使えません)。
+- `task deploy` / `task install` / `task start` は WSL から Windows を操作する前提です。
+  WSL のない Windows では使えません。
 - 設定と自動起動の登録は、現在のユーザーのレジストリ(`HKCU\Software\sayuw-ime` と `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)に保存します。
   消し方は「アンインストール」を参照してください。
 

@@ -65,6 +65,12 @@ tasks:
       - cp {{.BINARY}} "{{.INSTALL_DIR}}/{{.BINARY}}"
       - echo "installed to {{.INSTALL_DIR}}/{{.BINARY}}; any running copy was stopped, start it again to pick up the new build"
 
+  deploy:
+    desc: Build, install and (re)start in one go (task install, then task start); flags after -- go to start
+    cmds:
+      - task: install
+      - task: start
+
   start:
     desc: (Re)start the exe task install copied; extra flags go after --, e.g. task start -- -prefix shift
     vars:
